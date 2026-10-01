@@ -219,13 +219,20 @@ class KeywordUpdateService {
                     maxRetries: this.maxRetries
                 });
 
-                const response = await axios.get(`http://${this.apiUrl}`, {
-                    timeout: 30000, // 30 second timeout
+                // Build correct URL — avoid double-protocol bug (e.g. http://https://...)
+                // If KEYWORD_API_URL already has a protocol prefix, use it as-is
+                const finalUrl = (this.apiUrl.startsWith('http://') || this.apiUrl.startsWith('https://'))
+                    ? this.apiUrl
+                    : `http://${this.apiUrl}`;
+
+                const response = await axios.get(finalUrl, {
+                    timeout: 30000,
                     headers: {
                         'User-Agent': 'WhatsApp-Keyword-Updater/1.0',
                         'Accept': 'application/json'
                     }
                 });
+
 
                 if (response.status !== 200) {
                     throw new Error(`API returned status ${response.status}`);
