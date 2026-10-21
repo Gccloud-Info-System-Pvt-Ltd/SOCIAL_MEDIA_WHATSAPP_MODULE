@@ -726,8 +726,8 @@ class DatabaseService {
       post_url: '', // WhatsApp messages don't have URLs
 
       // Source information
-      core_source: 'whatsapp',
-      source: 'whatsapp',
+      core_source: 'WHATSAPP',
+      source: 'WHATSAPP',
 
       // Timestamp information
       post_timestamp: messageTimestamp,
