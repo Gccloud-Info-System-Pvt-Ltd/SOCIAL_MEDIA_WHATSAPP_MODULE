@@ -106,6 +106,10 @@ class Server {
     const mediaQueueRoutes = require('./routes/mediaQueue');
     this.app.use('/api/queue', mediaQueueRoutes);
     
+    // Media rotation and retention routes
+    const mediaRotationRoutes = require('./routes/mediaRotationRoutes');
+    this.app.use('/api/media-rotation', mediaRotationRoutes);
+    
     // Group management routes
     const groupRoutes = require('./routes/groupRoutes');
     this.app.use('/api/groups', groupRoutes);
@@ -136,6 +140,14 @@ class Server {
     // Group management page route
     this.app.get('/group_page.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'group_page.html'));
+    });
+    
+    // Media rotation and cleanup page route
+    this.app.get('/media_rotation.html', (req, res) => {
+      res.sendFile(path.join(__dirname, 'public', 'media_rotation.html'));
+    });
+    this.app.get('/media-rotation', (req, res) => {
+      res.sendFile(path.join(__dirname, 'public', 'media_rotation.html'));
     });
   }
   
