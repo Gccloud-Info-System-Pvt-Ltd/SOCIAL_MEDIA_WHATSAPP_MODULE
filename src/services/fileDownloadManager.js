@@ -16,7 +16,7 @@ class FileDownloadManager {
         this.logger = getServiceLogger('file-download');
         
         // Configuration
-        this.baseAttachmentPath = process.env.ATTACHMENT_PATH || '/Users/apple1/Downloads/WHATSAPP_DOCS/';
+        this.baseAttachmentPath = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
         this.maxFileSize = this.parseFileSize(process.env.MAX_FILE_SIZE || '50MB');
         this.downloadTimeout = parseInt(process.env.DOWNLOAD_TIMEOUT || '30000');
         this.maxRetries = parseInt(process.env.MAX_DOWNLOAD_RETRIES || '3');

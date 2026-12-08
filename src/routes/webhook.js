@@ -13,9 +13,9 @@ const { WebhookHandler } = require('../services/wasender');
  * @param {Object} wasenderClient - Wasender client for API calls
  * @returns {Object} - Express router with webhook endpoints
  */
-function createWebhookRouter(sessionManager = null, databaseService = null, wasenderClient = null) {
+function createWebhookRouter(sessionManager = null, databaseService = null, wasenderClient = null, existingWebhookHandler = null) {
     const router = express.Router();
-    const webhookHandler = new WebhookHandler(sessionManager, databaseService, wasenderClient);
+    const webhookHandler = existingWebhookHandler || new WebhookHandler(sessionManager, databaseService, wasenderClient);
 
     /**
      * Wasender API webhook endpoint

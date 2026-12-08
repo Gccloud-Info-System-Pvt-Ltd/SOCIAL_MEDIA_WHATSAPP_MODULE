@@ -20,7 +20,7 @@ class MediaDecryptionService {
         this.fileDownloadManager = new FileDownloadManager();
         
         // Configuration
-        this.baseAttachmentPath = process.env.ATTACHMENT_PATH || '/Users/apple1/Downloads/WHATSAPP_DOCS/';
+        this.baseAttachmentPath = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
         this.maxFileSize = this.parseFileSize(process.env.MAX_FILE_SIZE || '50MB');
         this.allowedMediaTypes = (process.env.ALLOWED_MEDIA_TYPES || 'image,video,audio,document').split(',');
         

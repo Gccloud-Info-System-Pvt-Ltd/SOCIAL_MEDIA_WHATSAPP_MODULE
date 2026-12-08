@@ -8,7 +8,7 @@ const LoggingService = require('./loggingService');
 class MonitoringService {
     constructor(options = {}) {
         this.healthCheck = new HealthCheckService(options.healthCheck);
-        this.logger = LoggingService.getLogger('monitoring');
+        this.logger = LoggingService.getServiceLogger('monitoring');
         this.config = {
             healthCheckInterval: options.healthCheckInterval || 60000, // 1 minute
             metricsInterval: options.metricsInterval || 300000, // 5 minutes

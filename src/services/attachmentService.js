@@ -8,7 +8,7 @@ const path = require('path');
 
 class AttachmentService {
   constructor() {
-    this.baseAttachmentPath = process.env.ATTACHMENT_PATH || '/Users/apple1/Downloads/WHATSAPP_DOCS/';
+    this.baseAttachmentPath = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
     this.imagesFolderName = 'IMAGES';
     this.documentsFolderName = 'DOCUMENTS';
     this.videosFolderName = 'VIDEOS';

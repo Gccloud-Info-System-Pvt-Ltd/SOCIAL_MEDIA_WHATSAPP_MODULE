@@ -17,6 +17,7 @@ const SessionManager = require('./services/wasender/sessionManager');
 const WasenderClient = require('./services/wasender/wasenderClient');
 const WebhookHandler = require('./services/wasender/webhookHandler');
 const NgrokService = require('./services/wasender/ngrokService');
+const WasenderAlertMonitor = require('./services/wasenderAlertMonitor');
 
 class WhatsAppGroupCapture {
   constructor() {
@@ -45,6 +46,10 @@ class WhatsAppGroupCapture {
 
     // Initialize server with Wasender services
     this.server = new Server(this.dbService, this.documentViewerService, this.sessionManager, this.webhookHandler);
+
+    // Initialize WaSender alert monitor (periodic polling + webhook failure alerts)
+    this.alertMonitor = new WasenderAlertMonitor({ io: this.server.io });
+    this.webhookHandler.setAlertMonitor(this.alertMonitor);
   }
 
   /**
@@ -89,6 +94,10 @@ class WhatsAppGroupCapture {
 
       // Webhook handler is already initialized
       console.log('✅ Webhook handler ready');
+
+      // Start WaSender health & disconnect alert monitor
+      this.alertMonitor.start();
+      console.log('✅ WaSender alert monitor started');
 
       console.log('WhatsApp Group Message Capture is now running with Wasender API!');
       console.log('The system will capture and store all group messages via webhooks.');
@@ -329,6 +338,16 @@ class WhatsAppGroupCapture {
         }
       }
 
+      // Stop WaSender alert monitor
+      if (this.alertMonitor) {
+        try {
+          this.alertMonitor.stop();
+          console.log('✅ WaSender alert monitor stopped');
+        } catch (alertErr) {
+          console.error('❌ Error stopping alert monitor:', alertErr);
+        }
+      }
+
       // Stop keyword update service
       if (this.keywordUpdateService) {
         try {
@@ -384,6 +403,7 @@ async function main() {
   global.app.sessionManager = app.sessionManager; // For Wasender API access
   global.app.webhookHandler = app.webhookHandler; // For webhook access
   global.app.keywordUpdateService = app.keywordUpdateService; // For keyword update API access
+  global.app.alertMonitor = app.alertMonitor; // For alert monitor API access
 
   await app.start(!backendOnly); // Pass false to disable web server in backend-only mode
 

@@ -5,6 +5,7 @@
  */
 
 const { Sequelize } = require('sequelize');
+const mysql = require('mysql2/promise');
 const { initializeModels } = require('../models');
 const crypto = require('crypto');
 const MediaDownloadService = require('./mediaDownloadService');
@@ -53,6 +54,27 @@ class DatabaseService {
    */
   async connect() {
     try {
+      // Ensure target database exists before Sequelize connects
+      if (process.env.DB_NAME) {
+        try {
+          const bootstrapConn = await mysql.createConnection({
+            host: process.env.DB_HOST,
+            port: Number(process.env.DB_PORT) || 3306,
+            user: process.env.DB_USER,
+            password: process.env.DB_PASSWORD || ''
+          });
+          await bootstrapConn.query(`CREATE DATABASE IF NOT EXISTS ${mysql.escapeId(process.env.DB_NAME)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+          await bootstrapConn.end();
+        } catch (bootstrapErr) {
+          // If user lacks CREATE DATABASE privilege on an existing DB, continue to Sequelize authenticate
+          if (bootstrapErr.code !== 'ER_DBACCESS_DENIED_ERROR' && bootstrapErr.code !== 'ER_ACCESS_DENIED_NO_PASSWORD_ERROR') {
+            if (bootstrapErr.code === 'ER_ACCESS_DENIED_ERROR' || bootstrapErr.code === 'ETIMEDOUT' || bootstrapErr.code === 'ECONNREFUSED') {
+              throw bootstrapErr;
+            }
+          }
+        }
+      }
+
       // Initialize Sequelize connection
       this.sequelize = new Sequelize(
         process.env.DB_NAME,
@@ -1476,6 +1498,27 @@ class DatabaseService {
         message_count: parseInt(group.dataValues.message_count),
         last_message_time: group.dataValues.last_message_time
       }));
+
+      // Include synced groups from whatsapp_group_names that may not have messages yet
+      try {
+        const [syncedGroups] = await this.models.sequelize.query(
+          'SELECT group_id, group_name FROM whatsapp_group_names ORDER BY updated_at DESC'
+        );
+        const existingIds = new Set(formattedGroups.map(g => g.group_id));
+        for (const sg of syncedGroups || []) {
+          if (sg.group_id && !existingIds.has(sg.group_id)) {
+            existingIds.add(sg.group_id);
+            formattedGroups.push({
+              group_id: sg.group_id,
+              group_name: sg.group_name || 'Unknown Group',
+              message_count: 0,
+              last_message_time: null
+            });
+          }
+        }
+      } catch (tableErr) {
+        // whatsapp_group_names may not exist yet before first sync
+      }
 
       return formattedGroups;
     } catch (error) {

@@ -1,259 +1,178 @@
 /**
- * Main JavaScript for WhatsApp Message Capture System
+ * Main JavaScript for WhatsApp Group Streams (dashboard.html)
+ * Safe DOM rendering, Document Preview Modal, Socket.IO updates, and Session Controls.
  */
 
-// Connect to Socket.io server
 const socket = io();
 
-// DOM elements
 const groupsList = document.getElementById('groups-list');
 const messagesContainer = document.getElementById('messages-container');
 const currentGroupTitle = document.getElementById('current-group');
 const messageCountDisplay = document.getElementById('message-count');
 const groupSearch = document.getElementById('group-search');
 
-// Templates
 const messageTemplate = document.getElementById('message-template');
 const groupTemplate = document.getElementById('group-template');
 
-// State
 let currentGroupId = null;
 let groups = [];
 
-// Initialize the application
-document.addEventListener('DOMContentLoaded', () => {
-  // Load groups
-  loadGroups();
-
-  // Set up event listeners
-  setupEventListeners();
-
-  // Set up Socket.io event handlers
-  setupSocketHandlers();
-  
-  // Check initial WhatsApp connection status
-  checkWhatsAppStatus();
-});
-
-/**
- * Load all groups from the API
- */
-async function loadGroups() {
-  try {
-    const response = await fetch('/api/groups');
-    if (!response.ok) throw new Error('Failed to fetch groups');
-
-    groups = await response.json();
-    renderGroups(groups);
-  } catch (error) {
-    console.error('Error loading groups:', error);
-    groupsList.innerHTML = '<li class="error">Failed to load groups</li>';
+function notify(msg, type = 'info') {
+  if (window.uiShell && typeof window.uiShell.toast === 'function') {
+    window.uiShell.toast(msg, type);
+  } else {
+    console.log(`[${type}]`, msg);
   }
 }
 
-/**
- * Render groups in the sidebar
- * @param {Array} groupsData - Array of group objects
- */
+function escapeHtml(text) {
+  if (window.uiShell && typeof window.uiShell.escapeHtml === 'function') {
+    return window.uiShell.escapeHtml(text);
+  }
+  const div = document.createElement('div');
+  div.textContent = text == null ? '' : String(text);
+  return div.innerHTML;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadGroups();
+  setupEventListeners();
+  setupSocketHandlers();
+  checkWhatsAppStatus();
+});
+
+async function loadGroups() {
+  try {
+    const response = await fetch('/api/groups', { credentials: 'same-origin' });
+    if (response.status === 401) {
+      window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+      return;
+    }
+    if (!response.ok) throw new Error('Failed to fetch groups');
+
+    groups = await response.json();
+    renderGroups(Array.isArray(groups) ? groups : []);
+  } catch (error) {
+    console.error('Error loading groups:', error);
+    if (groupsList) {
+      groupsList.innerHTML = '<li class="state-error">Failed to load groups</li>';
+    }
+  }
+}
+
 function renderGroups(groupsData) {
-  // Clear loading message
+  if (!groupsList) return;
   groupsList.innerHTML = '';
 
   if (groupsData.length === 0) {
-    groupsList.innerHTML = '<li class="no-groups">No groups found</li>';
+    groupsList.innerHTML = '<li class="state-empty">No groups found</li>';
     return;
   }
 
-  // Sort groups by last message time (newest first)
-  groupsData.sort((a, b) => {
-    return new Date(b.last_message_time) - new Date(a.last_message_time);
+  const sorted = [...groupsData].sort((a, b) => {
+    return new Date(b.last_message_time || 0) - new Date(a.last_message_time || 0);
   });
 
-  // Create group elements
-  groupsData.forEach(group => {
+  sorted.forEach((group) => {
     const groupElement = createGroupElement(group);
     groupsList.appendChild(groupElement);
   });
 }
 
-/**
- * Create a group list item element
- * @param {Object} group - Group data
- * @returns {HTMLElement} - Group list item
- */
 function createGroupElement(group) {
   const groupItem = document.importNode(groupTemplate.content, true).querySelector('.group-item');
 
-  // Set group data
   groupItem.querySelector('.group-name').textContent = group.group_name || 'Unknown Group';
-  groupItem.querySelector('.message-count').textContent = `${group.message_count} messages`;
-
-  // Format last message time
-  const lastMessageTime = new Date(group.last_message_time);
-  groupItem.querySelector('.last-message-time').textContent = formatDate(lastMessageTime);
-
-  // Set group ID as data attribute
+  groupItem.querySelector('.message-count').textContent = `${group.message_count || 0} messages`;
+  groupItem.querySelector('.last-message-time').textContent = formatDate(group.last_message_time);
   groupItem.dataset.groupId = group.group_id;
+  groupItem.tabIndex = 0;
 
-  // Add click event to load messages
-  groupItem.addEventListener('click', () => {
-    // Remove active class from all groups
-    document.querySelectorAll('.group-item').forEach(item => {
-      item.classList.remove('active');
-    });
-
-    // Add active class to clicked group
+  if (currentGroupId === group.group_id) {
     groupItem.classList.add('active');
+  }
 
-    // Load messages for this group
-    loadMessages(group.group_id);
-
-    // Update current group
+  const selectGroup = () => {
+    document.querySelectorAll('.group-item').forEach((item) => item.classList.remove('active'));
+    groupItem.classList.add('active');
     currentGroupId = group.group_id;
-    currentGroupTitle.textContent = group.group_name || 'Unknown Group';
+    if (currentGroupTitle) {
+      currentGroupTitle.textContent = group.group_name || 'Unknown Group';
+    }
+    loadMessages(group.group_id);
+  };
+
+  groupItem.addEventListener('click', selectGroup);
+  groupItem.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      selectGroup();
+    }
   });
 
   return groupItem;
 }
 
-/**
- * Load messages for a specific group
- * @param {string} groupId - Group ID
- */
 async function loadMessages(groupId) {
+  if (messagesContainer) {
+    messagesContainer.innerHTML = '<div class="state-loading"><span class="spinner" aria-hidden="true"></span> Loading messages…</div>';
+  }
+
   try {
-    const response = await fetch(`/api/messages/${groupId}`);
+    const response = await fetch(`/api/messages/${encodeURIComponent(groupId)}`, { credentials: 'same-origin' });
+    if (response.status === 401) {
+      window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+      return;
+    }
     const data = await response.json();
-    
+
     if (data.success) {
-      renderMessages(data.messages);
+      const list = Array.isArray(data.messages) ? data.messages : [];
+      if (messageCountDisplay) {
+        messageCountDisplay.textContent = `${list.length} message${list.length === 1 ? '' : 's'}`;
+      }
+      renderMessages(list);
     } else {
       console.error('Failed to load messages:', data.error);
+      if (messagesContainer) {
+        messagesContainer.innerHTML = '<div class="state-error">Failed to load messages</div>';
+      }
     }
   } catch (error) {
     console.error('Error loading messages:', error);
+    if (messagesContainer) {
+      messagesContainer.innerHTML = '<div class="state-error">Network error loading messages</div>';
+    }
   }
 }
 
-/**
- * Render messages in the messages container
- * @param {Array} messages - Array of message objects
- */
 function renderMessages(messages) {
-  const messagesContainer = document.getElementById('messages-container');
+  if (!messagesContainer) return;
   messagesContainer.innerHTML = '';
-  
+
   if (messages.length === 0) {
-    messagesContainer.innerHTML = '<p class="no-messages">No messages found</p>';
+    messagesContainer.innerHTML = '<div class="state-empty">No messages found in this group.</div>';
     return;
   }
-  
-  // Sort messages by timestamp (newest first)
-  const sortedMessages = messages.sort((a, b) => {
+
+  const sortedMessages = [...messages].sort((a, b) => {
     const timestampA = new Date(a.post_timestamp || a.timestamp || 0);
     const timestampB = new Date(b.post_timestamp || b.timestamp || 0);
-    return timestampB - timestampA; // Newest first (descending order)
+    return timestampB - timestampA;
   });
-  
-  sortedMessages.forEach(message => {
+
+  sortedMessages.forEach((message) => {
     const messageElement = createMessageElement(message);
     messagesContainer.appendChild(messageElement);
   });
 }
 
-/**
- * Create a message element
- * @param {Object} message - Message data
- * @returns {HTMLElement} - Message element
- */
-// function createMessageElement(message) {
-//   const messageElement = document.importNode(messageTemplate.content, true).querySelector('.message');
-//
-//   // Set message data
-//   messageElement.querySelector('.sender-name').textContent = message.sender_name;
-//   messageElement.querySelector('.timestamp').textContent = formatDate(new Date(message.timestamp));
-//
-//   const messageBody = messageElement.querySelector('.message-body');
-//   messageBody.textContent = message.message_text;
-//
-//   // Add reply attachment if present
-//   if (message.reply_attachment_path && message.reply_attachment_type) {
-//     const replyAttachment = createReplyAttachmentElement(
-//       message.reply_attachment_path,
-//       message.reply_attachment_type,
-//       message.reply_text
-//     );
-//     if (replyAttachment) {
-//       messageBody.appendChild(replyAttachment);
-//     }
-//   }
-//
-//   // Add attachments if present
-//   const attachmentPaths = [
-//     { path: message.image_attachment_path, type: 'Image' },
-//     { path: message.document_attachment_path, type: 'Document' },
-//     { path: message.video_attachment_path, type: 'Video' },
-//     { path: message.audio_attachment_path, type: 'Audio' }
-//   ].filter(att => att.path);
-//
-//   if (attachmentPaths.length > 0) {
-//     const attachmentsDiv = document.createElement('div');
-//     attachmentsDiv.className = 'message-attachments';
-//
-//     attachmentPaths.forEach(att => {
-//       const attachmentElement = createAttachmentElement(att.path, att.type, message.message_text);
-//       if (attachmentElement) {
-//         attachmentsDiv.appendChild(attachmentElement);
-//       }
-//     });
-//
-//     messageBody.appendChild(attachmentsDiv);
-//
-//     imageLink.appendChild(image);
-//     imageContainer.appendChild(imageLink);
-//     attachmentsDiv.appendChild(imageContainer);
-//   }
-//
-//   // Add document attachment
-//   if (message.document_attachment_path) {
-//     const docContainer = document.createElement('div');
-//     docContainer.className = 'document-attachment';
-//
-//     const docLink = document.createElement('a');
-//     docLink.href = `/attachments/${message.document_attachment_path}`;
-//     docLink.target = '_blank';
-//     docLink.className = 'document-link';
-//     docLink.textContent = 'View Document';
-//
-//     docContainer.appendChild(docLink);
-//     attachmentsDiv.appendChild(docContainer);
-//   }
-//
-//   messageElement.appendChild(attachmentsDiv);
-//   return messageElement;
-//
-// }
-
-/**
- * Create a message element
- * @param {Object} message - Message data
- * @returns {HTMLElement} - Message element
- */
 function createMessageElement(message) {
   const messageElement = document.importNode(messageTemplate.content, true).querySelector('.message');
 
-  // Set message data with better fallbacks
   const senderName = message.author_username || message.author_name || message.sender_name || 'Unknown';
   const messageText = message.post_snippet || message.message_text || '[Empty message]';
   const timestamp = message.post_timestamp || message.timestamp;
-
-  // Debug logging
-  console.log('Creating message element:', {
-    senderName,
-    messageText,
-    timestamp,
-    originalMessage: message
-  });
 
   messageElement.querySelector('.sender-name').textContent = senderName;
   messageElement.querySelector('.timestamp').textContent = formatDate(timestamp);
@@ -261,63 +180,47 @@ function createMessageElement(message) {
   const messageBody = messageElement.querySelector('.message-body');
   messageBody.textContent = messageText;
 
-  // Add reply information if present (using correct PostBank field names)
   if (message.reply_to_message_id && message.reply_text) {
     const replyElement = document.createElement('div');
     replyElement.className = 'reply-info';
-    replyElement.innerHTML = `
-      <div class="reply-header">
-        <i class="reply-icon">↳</i>
-        <span class="reply-label">Replying to:</span>
-      </div>
-      <div class="reply-content">${escapeHtml(message.reply_text)}</div>
-    `;
-    
-    // Add some basic styling
-    replyElement.style.cssText = `
-      background: #f0f0f0;
-      border-left: 3px solid #007bff;
-      padding: 8px 12px;
-      margin-bottom: 8px;
-      border-radius: 4px;
-      font-size: 0.9em;
-      color: #666;
-    `;
-    
-    // Prepend reply to keep it visually grouped with the message text it's replying to
+
+    const replyHeader = document.createElement('div');
+    replyHeader.className = 'reply-header';
+    replyHeader.textContent = 'Replying to:';
+
+    const replyContent = document.createElement('div');
+    replyContent.className = 'reply-content';
+    replyContent.textContent = message.reply_text;
+
+    replyElement.appendChild(replyHeader);
+    replyElement.appendChild(replyContent);
     messageBody.prepend(replyElement);
   }
 
-  // Handle both old and new attachment structures
   const attachmentsDiv = document.createElement('div');
   attachmentsDiv.className = 'message-attachments';
   let hasAttachments = false;
 
-  // Check for direct attachment fields (old structure)
   const attachmentPaths = [
     { path: message.image_attachment_path, type: 'Image' },
     { path: message.document_attachment_path, type: 'Document' },
     { path: message.video_attachment_path, type: 'Video' },
     { path: message.audio_attachment_path, type: 'Audio' }
-  ].filter(att => att.path);
+  ].filter((att) => att.path);
 
-  if (attachmentPaths.length > 0) {
-    attachmentPaths.forEach(att => {
-      const attachmentElement = createAttachmentElement(att.path, att.type, message.post_snippet || message.message_text || '');
-      if (attachmentElement) {
-        attachmentsDiv.appendChild(attachmentElement);
-        hasAttachments = true;
-      }
-    });
-  }
+  attachmentPaths.forEach((att) => {
+    const el = createAttachmentElement(att.path, att.type);
+    if (el) {
+      attachmentsDiv.appendChild(el);
+      hasAttachments = true;
+    }
+  });
 
-  // Handle new CommonAttachment structure
-  if (message.commonAttachments && message.commonAttachments.length > 0) {
-    message.commonAttachments.forEach(attachment => {
-      // Get the correct attachment path based on type
+  if (Array.isArray(message.commonAttachments) && message.commonAttachments.length > 0) {
+    message.commonAttachments.forEach((attachment) => {
       let attachmentPath = null;
       let attachmentType = attachment.attachment_type;
-      
+
       if (attachment.image_attachment_path) {
         attachmentPath = attachment.image_attachment_path;
         attachmentType = 'image';
@@ -331,22 +234,17 @@ function createMessageElement(message) {
         attachmentPath = attachment.audio_attachment_path;
         attachmentType = 'audio';
       }
-      
+
       if (attachmentPath) {
-        const attachmentElement = createAttachmentElement(
-          attachmentPath, 
-          attachmentType, 
-          message.post_snippet || message.message_text || ''
-        );
-        if (attachmentElement) {
-          attachmentsDiv.appendChild(attachmentElement);
+        const el = createAttachmentElement(attachmentPath, attachmentType);
+        if (el) {
+          attachmentsDiv.appendChild(el);
           hasAttachments = true;
         }
       }
     });
   }
 
-  // Only append attachments div if there are attachments
   if (hasAttachments) {
     messageBody.appendChild(attachmentsDiv);
   }
@@ -354,21 +252,11 @@ function createMessageElement(message) {
   return messageElement;
 }
 
-/**
- * Format date for display
- * @param {Date} date - Date object
- * @returns {string} - Formatted date string
- */
 function formatDate(date) {
-  // Handle invalid dates
   if (!date || isNaN(new Date(date))) {
     return 'Unknown date';
   }
-
-  // Ensure we have a Date object
   const dateObj = new Date(date);
-  
-  // Double check the date is valid
   if (isNaN(dateObj.getTime())) {
     return 'Unknown date';
   }
@@ -378,17 +266,13 @@ function formatDate(date) {
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
 
-  // Check if date is today
   if (dateObj >= today) {
     return `Today at ${dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   }
-
-  // Check if date is yesterday
   if (dateObj >= yesterday) {
     return `Yesterday at ${dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   }
 
-  // Otherwise show full date
   return dateObj.toLocaleString([], {
     year: 'numeric',
     month: 'short',
@@ -398,65 +282,46 @@ function formatDate(date) {
   });
 }
 
-/**
- * Set up event listeners
- */
 function setupEventListeners() {
-  // Group search
-  groupSearch.addEventListener('input', () => {
-    const searchTerm = groupSearch.value.toLowerCase();
-
-    // Filter groups by name
-    const filteredGroups = groups.filter(group => {
-      const groupName = (group.group_name || '').toLowerCase();
-      return groupName.includes(searchTerm);
+  if (groupSearch) {
+    groupSearch.addEventListener('input', () => {
+      const searchTerm = groupSearch.value.trim().toLowerCase();
+      const filteredGroups = groups.filter((group) => {
+        const groupName = (group.group_name || '').toLowerCase();
+        return groupName.includes(searchTerm);
+      });
+      renderGroups(filteredGroups);
     });
-
-    // Render filtered groups
-    renderGroups(filteredGroups);
-  });
+  }
 }
 
-/**
- * Set up Socket.io event handlers
- */
 function setupSocketHandlers() {
-  // New message event
   socket.on('new-message', (message) => {
-    // Update group list if needed
     updateGroupWithNewMessage(message);
 
-    // If current group is the one receiving the message, add it to the view
-    if (currentGroupId === message.groupId) {
+    if (currentGroupId === message.groupId && messagesContainer) {
       const messageElement = createMessageElement(message);
       messagesContainer.insertBefore(messageElement, messagesContainer.firstChild);
 
-      // Update message count
-      const currentCount = parseInt(messageCountDisplay.textContent);
-      messageCountDisplay.textContent = `${currentCount + 1} messages`;
+      if (messageCountDisplay) {
+        const currentCount = parseInt(messageCountDisplay.textContent, 10) || 0;
+        messageCountDisplay.textContent = `${currentCount + 1} messages`;
+      }
     }
   });
-  
-  // WhatsApp status update event
+
   socket.on('whatsapp-status-update', (status) => {
     updateConnectionStatus(status);
   });
 }
 
-/**
- * Update group list with new message
- * @param {Object} message - New message
- */
 function updateGroupWithNewMessage(message) {
-  // Find group in list
-  const groupIndex = groups.findIndex(group => group.group_id === message.groupId);
+  const groupIndex = groups.findIndex((group) => group.group_id === message.groupId);
 
   if (groupIndex !== -1) {
-    // Update existing group
-    groups[groupIndex].message_count++;
+    groups[groupIndex].message_count = (groups[groupIndex].message_count || 0) + 1;
     groups[groupIndex].last_message_time = message.timestamp;
   } else {
-    // Add new group
     groups.push({
       group_id: message.groupId,
       group_name: message.groupName,
@@ -465,25 +330,23 @@ function updateGroupWithNewMessage(message) {
     });
   }
 
-  // Re-render groups
   renderGroups(groups);
-}/**
- *
- Document viewing functionality
- */
+}
 
-// Create document modal if it doesn't exist
+/* Document Preview Modal */
 function createDocumentModal() {
   if (document.getElementById('document-modal')) return;
 
   const modal = document.createElement('div');
   modal.id = 'document-modal';
   modal.className = 'document-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
   modal.innerHTML = `
     <div class="document-modal-content">
       <div class="document-modal-header">
         <h3 class="document-modal-title">Document Preview</h3>
-        <button class="document-modal-close" onclick="closeDocumentModal()">&times;</button>
+        <button type="button" class="document-modal-close" aria-label="Close document preview">&times;</button>
       </div>
       <div class="document-modal-body">
         <div id="document-preview-content"></div>
@@ -493,7 +356,7 @@ function createDocumentModal() {
 
   document.body.appendChild(modal);
 
-  // Close modal when clicking outside
+  modal.querySelector('.document-modal-close').addEventListener('click', closeDocumentModal);
   modal.addEventListener('click', (e) => {
     if (e.target === modal) {
       closeDocumentModal();
@@ -501,9 +364,6 @@ function createDocumentModal() {
   });
 }
 
-/**
- * Open document modal
- */
 function openDocumentModal() {
   const modal = document.getElementById('document-modal');
   if (modal) {
@@ -512,9 +372,6 @@ function openDocumentModal() {
   }
 }
 
-/**
- * Close document modal
- */
 function closeDocumentModal() {
   const modal = document.getElementById('document-modal');
   if (modal) {
@@ -523,89 +380,76 @@ function closeDocumentModal() {
   }
 }
 
-/**
- * Preview document
- */
 async function previewDocument(relativePath, filename) {
   try {
     createDocumentModal();
 
-    // Get document info
-    const infoResponse = await fetch(`/api/documents/info/${encodeURIComponent(relativePath)}`);
+    const infoResponse = await fetch(`/api/documents/info/${encodeURIComponent(relativePath)}`, {
+      credentials: 'same-origin'
+    });
     if (!infoResponse.ok) throw new Error('Failed to get document info');
 
     const docInfo = await infoResponse.json();
-
-    // Update modal title
-    document.querySelector('.document-modal-title').textContent = filename || docInfo.filename;
+    const modalTitle = document.querySelector('.document-modal-title');
+    if (modalTitle) {
+      modalTitle.textContent = filename || docInfo.filename || 'Document Preview';
+    }
 
     const previewContent = document.getElementById('document-preview-content');
+    previewContent.innerHTML = '';
 
     if (docInfo.canPreview) {
       if (docInfo.extension === 'pdf') {
-        // PDF preview
-        previewContent.innerHTML = `
-          <iframe class="document-preview" src="${docInfo.previewUrl}" type="application/pdf">
-            <p>Your browser doesn't support PDF preview. <a href="${docInfo.downloadUrl}">Download the file</a> instead.</p>
-          </iframe>
-        `;
+        const iframe = document.createElement('iframe');
+        iframe.className = 'document-preview';
+        iframe.src = docInfo.previewUrl;
+        iframe.title = docInfo.filename || 'PDF preview';
+        previewContent.appendChild(iframe);
       } else if (['txt', 'csv'].includes(docInfo.extension)) {
-        // Text file preview
-        const textResponse = await fetch(docInfo.previewUrl);
+        const textResponse = await fetch(docInfo.previewUrl, { credentials: 'same-origin' });
         const textContent = await textResponse.text();
-
-        previewContent.innerHTML = `
-          <div class="document-text-preview">${escapeHtml(textContent)}</div>
-        `;
+        const pre = document.createElement('div');
+        pre.className = 'document-text-preview';
+        pre.textContent = textContent;
+        previewContent.appendChild(pre);
       }
-    } else if (docInfo.needsExternalViewer) {
-      // Office documents
-      previewContent.innerHTML = `
-        <div style="text-align: center; padding: 40px;">
-          <div style="font-size: 48px; margin-bottom: 20px;">📄</div>
-          <h3>Office Document</h3>
-          <p>This document requires an external viewer like Microsoft Office.</p>
-          <p><strong>File:</strong> ${docInfo.filename}</p>
-          <p><strong>Size:</strong> ${docInfo.sizeFormatted}</p>
-          <p><strong>Type:</strong> ${docInfo.extension.toUpperCase()}</p>
-          <br>
-          <a href="${docInfo.downloadUrl}" class="btn-attachment btn-download">
-            📥 Download File
-          </a>
-        </div>
-      `;
     } else {
-      // Unsupported format
-      previewContent.innerHTML = `
-        <div style="text-align: center; padding: 40px;">
-          <div style="font-size: 48px; margin-bottom: 20px;">📎</div>
-          <h3>File Attachment</h3>
-          <p>Preview not available for this file type.</p>
-          <p><strong>File:</strong> ${docInfo.filename}</p>
-          <p><strong>Size:</strong> ${docInfo.sizeFormatted}</p>
-          <br>
-          <a href="${docInfo.downloadUrl}" class="btn-attachment btn-download">
-            📥 Download File
-          </a>
-        </div>
-      `;
+      const box = document.createElement('div');
+      box.style.textAlign = 'center';
+      box.style.padding = '36px 20px';
+
+      const heading = document.createElement('h3');
+      heading.textContent = docInfo.needsExternalViewer ? 'Office Document' : 'File Attachment';
+
+      const desc = document.createElement('p');
+      desc.style.color = 'var(--text-secondary)';
+      desc.textContent = docInfo.needsExternalViewer
+        ? 'This document requires an external viewer such as Microsoft Office or LibreOffice.'
+        : 'Inline preview is not available for this file format.';
+
+      const meta = document.createElement('p');
+      meta.style.color = 'var(--text-muted)';
+      meta.style.fontSize = '0.88rem';
+      meta.textContent = `${docInfo.filename || ''} • ${docInfo.sizeFormatted || ''} • ${(docInfo.extension || '').toUpperCase()}`;
+
+      const dlBtn = document.createElement('a');
+      dlBtn.href = docInfo.downloadUrl;
+      dlBtn.className = 'btn btn-primary';
+      dlBtn.textContent = 'Download File';
+
+      box.append(heading, desc, meta, dlBtn);
+      previewContent.appendChild(box);
     }
 
     openDocumentModal();
-
   } catch (error) {
     console.error('Error previewing document:', error);
-    alert('Failed to preview document: ' + error.message);
+    notify('Failed to preview document: ' + error.message, 'error');
   }
 }
 
-/**
- * Download document
- */
 function downloadDocument(relativePath, filename) {
   const downloadUrl = `/api/documents/download/${encodeURIComponent(relativePath)}`;
-
-  // Create temporary link and click it
   const link = document.createElement('a');
   link.href = downloadUrl;
   link.download = filename || '';
@@ -614,113 +458,133 @@ function downloadDocument(relativePath, filename) {
   document.body.removeChild(link);
 }
 
-/**
- * Show document info
- */
 async function showDocumentInfo(relativePath, filename) {
   try {
-    const response = await fetch(`/api/documents/info/${encodeURIComponent(relativePath)}`);
+    createDocumentModal();
+    const response = await fetch(`/api/documents/info/${encodeURIComponent(relativePath)}`, {
+      credentials: 'same-origin'
+    });
     if (!response.ok) throw new Error('Failed to get document info');
 
     const docInfo = await response.json();
+    const modalTitle = document.querySelector('.document-modal-title');
+    if (modalTitle) {
+      modalTitle.textContent = filename || docInfo.filename || 'Document Metadata';
+    }
 
-    const info = `
-Document Information:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📄 Filename: ${docInfo.filename}
-📏 Size: ${docInfo.sizeFormatted}
-🏷️ Type: ${docInfo.extension.toUpperCase()}
-📅 Modified: ${new Date(docInfo.lastModified).toLocaleString()}
-🔍 Can Preview: ${docInfo.canPreview ? 'Yes' : 'No'}
-🖥️ Needs External Viewer: ${docInfo.needsExternalViewer ? 'Yes' : 'No'}
-📂 Path: ${docInfo.relativePath}
-    `;
+    const previewContent = document.getElementById('document-preview-content');
+    previewContent.innerHTML = '';
 
-    alert(info);
+    const pre = document.createElement('div');
+    pre.className = 'document-text-preview';
+    pre.textContent = [
+      `Filename: ${docInfo.filename || 'Unknown'}`,
+      `Size: ${docInfo.sizeFormatted || 'Unknown'}`,
+      `Type: ${(docInfo.extension || 'unknown').toUpperCase()}`,
+      `Modified: ${docInfo.lastModified ? new Date(docInfo.lastModified).toLocaleString() : 'Unknown'}`,
+      `Can Preview: ${docInfo.canPreview ? 'Yes' : 'No'}`,
+      `External Viewer Required: ${docInfo.needsExternalViewer ? 'Yes' : 'No'}`,
+      `Relative Path: ${docInfo.relativePath || ''}`
+    ].join('\n');
 
+    previewContent.appendChild(pre);
+    openDocumentModal();
   } catch (error) {
     console.error('Error getting document info:', error);
-    alert('Failed to get document info: ' + error.message);
+    notify('Failed to get document info: ' + error.message, 'error');
   }
 }
 
-/**
- * Create attachment element
- */
-function createAttachmentElement(attachmentPath, type, messageText = '') {
+function getAttachmentBadgeLabel(extension) {
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) return 'IMG';
+  if (extension === 'pdf') return 'PDF';
+  if (['doc', 'docx'].includes(extension)) return 'DOC';
+  if (['xls', 'xlsx'].includes(extension)) return 'XLS';
+  if (['ppt', 'pptx'].includes(extension)) return 'PPT';
+  if (['mp4', 'avi', 'mov', 'webm'].includes(extension)) return 'VID';
+  if (['mp3', 'wav', 'ogg', 'aac'].includes(extension)) return 'AUD';
+  return 'FILE';
+}
+
+function createAttachmentElement(attachmentPath, type) {
   if (!attachmentPath) return null;
 
   const attachment = document.createElement('div');
   attachment.className = 'attachment';
 
-  const filename = attachmentPath.split('/').pop();
-  const extension = filename.split('.').pop().toLowerCase();
+  const filename = attachmentPath.split('/').pop() || 'attachment';
+  const extension = (filename.includes('.') ? filename.split('.').pop() : '').toLowerCase();
 
-  // Get appropriate icon
-  let icon = '📎';
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) {
-    icon = '🖼️';
-  } else if (['pdf'].includes(extension)) {
-    icon = '📄';
-  } else if (['doc', 'docx'].includes(extension)) {
-    icon = '📝';
-  } else if (['xls', 'xlsx'].includes(extension)) {
-    icon = '📊';
-  } else if (['ppt', 'pptx'].includes(extension)) {
-    icon = '📽️';
-  } else if (['mp4', 'avi', 'mov', 'webm'].includes(extension)) {
-    icon = '🎥';
-  } else if (['mp3', 'wav', 'ogg', 'aac'].includes(extension)) {
-    icon = '🎵';
-  }
+  const header = document.createElement('div');
+  header.className = 'attachment-header';
 
-  attachment.innerHTML = `
-    <div class="attachment-header">
-      <div class="attachment-info">
-        <div class="attachment-icon">${icon}</div>
-        <div class="attachment-details">
-          <div class="attachment-name">${filename}</div>
-          <div class="attachment-meta">${type} • ${extension.toUpperCase()}</div>
-        </div>
-      </div>
-      <div class="attachment-actions">
-        <button class="btn-attachment btn-view" onclick="previewDocument('${attachmentPath}', '${filename}')" title="Preview">
-          👁️ View
-        </button>
-        <button class="btn-attachment btn-download" onclick="downloadDocument('${attachmentPath}', '${filename}')" title="Download">
-          📥 Download
-        </button>
-        <button class="btn-attachment btn-info" onclick="showDocumentInfo('${attachmentPath}', '${filename}')" title="Info">
-          ℹ️ Info
-        </button>
-      </div>
-    </div>
-  `;
+  const info = document.createElement('div');
+  info.className = 'attachment-info';
 
-  // Special handling for images
+  const iconEl = document.createElement('div');
+  iconEl.className = 'attachment-icon mono';
+  iconEl.style.fontSize = '0.68rem';
+  iconEl.style.fontWeight = '700';
+  iconEl.textContent = getAttachmentBadgeLabel(extension);
+
+  const details = document.createElement('div');
+  details.className = 'attachment-details';
+
+  const nameEl = document.createElement('div');
+  nameEl.className = 'attachment-name';
+  nameEl.textContent = filename;
+
+  const metaEl = document.createElement('div');
+  metaEl.className = 'attachment-meta';
+  metaEl.textContent = `${type}${extension ? ' • ' + extension.toUpperCase() : ''}`;
+
+  details.append(nameEl, metaEl);
+  info.append(iconEl, details);
+
+  const actions = document.createElement('div');
+  actions.className = 'attachment-actions';
+
+  const viewBtn = document.createElement('button');
+  viewBtn.type = 'button';
+  viewBtn.className = 'btn-attachment btn-view';
+  viewBtn.textContent = 'View';
+  viewBtn.addEventListener('click', () => previewDocument(attachmentPath, filename));
+
+  const downloadBtn = document.createElement('button');
+  downloadBtn.type = 'button';
+  downloadBtn.className = 'btn-attachment btn-download';
+  downloadBtn.textContent = 'Download';
+  downloadBtn.addEventListener('click', () => downloadDocument(attachmentPath, filename));
+
+  const infoBtn = document.createElement('button');
+  infoBtn.type = 'button';
+  infoBtn.className = 'btn-attachment btn-info';
+  infoBtn.textContent = 'Info';
+  infoBtn.addEventListener('click', () => showDocumentInfo(attachmentPath, filename));
+
+  actions.append(viewBtn, downloadBtn, infoBtn);
+  header.append(info, actions);
+  attachment.appendChild(header);
+
+  const safeSrc = `/attachments/${attachmentPath.split('/').map(encodeURIComponent).join('/')}`;
+
   if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) {
     const imgPreview = document.createElement('img');
-    imgPreview.src = `/attachments/${attachmentPath}`;
+    imgPreview.src = safeSrc;
     imgPreview.className = 'image-attachment';
     imgPreview.alt = filename;
-    imgPreview.onclick = () => previewDocument(attachmentPath, filename);
+    imgPreview.addEventListener('click', () => previewDocument(attachmentPath, filename));
     attachment.appendChild(imgPreview);
-  }
-
-  // Special handling for videos
-  if (['mp4', 'webm', 'ogg'].includes(extension)) {
+  } else if (['mp4', 'webm', 'ogg'].includes(extension)) {
     const videoPreview = document.createElement('video');
-    videoPreview.src = `/attachments/${attachmentPath}`;
+    videoPreview.src = safeSrc;
     videoPreview.className = 'video-attachment';
     videoPreview.controls = true;
     videoPreview.preload = 'metadata';
     attachment.appendChild(videoPreview);
-  }
-
-  // Special handling for audio
-  if (['mp3', 'wav', 'ogg', 'aac'].includes(extension)) {
+  } else if (['mp3', 'wav', 'ogg', 'aac'].includes(extension)) {
     const audioPreview = document.createElement('audio');
-    audioPreview.src = `/attachments/${attachmentPath}`;
+    audioPreview.src = safeSrc;
     audioPreview.className = 'audio-attachment';
     audioPreview.controls = true;
     audioPreview.preload = 'metadata';
@@ -730,79 +594,43 @@ function createAttachmentElement(attachmentPath, type, messageText = '') {
   return attachment;
 }
 
-/**
- * Create reply attachment element
- */
 function createReplyAttachmentElement(replyAttachmentPath, replyAttachmentType, replyText) {
   if (!replyAttachmentPath) return null;
 
   const replyAttachment = document.createElement('div');
-  replyAttachment.className = 'reply-attachment';
+  replyAttachment.className = 'reply-info';
 
-  const filename = replyAttachmentPath.split('/').pop();
+  const label = document.createElement('div');
+  label.className = 'reply-header';
+  label.textContent = `Replying to ${replyAttachmentType || 'attachment'}:`;
 
-  replyAttachment.innerHTML = `
-    <div class="reply-attachment-label">Replying to ${replyAttachmentType}:</div>
-    <div class="reply-attachment-info">${filename}</div>
-    ${replyText ? `<div class="reply-attachment-info">"${replyText}"</div>` : ''}
-  `;
+  const fileEl = document.createElement('div');
+  fileEl.textContent = replyAttachmentPath.split('/').pop() || replyAttachmentPath;
 
+  replyAttachment.append(label, fileEl);
+  if (replyText) {
+    const textEl = document.createElement('div');
+    textEl.textContent = replyText;
+    replyAttachment.appendChild(textEl);
+  }
   return replyAttachment;
 }
 
-/**
- * Escape HTML to prevent XSS
- */
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
-
-/**
- * Trigger data cleanup
- */
 async function triggerDataCleanup() {
-  if (!confirm('This will delete old messages and attachments to free up space. Continue?')) {
-    return;
-  }
-
+  if (!confirm('This will delete old messages and attachments to free up space. Continue?')) return;
   try {
-    const button = document.getElementById('cleanup-btn');
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Cleaning up...';
-    }
-
-    const response = await fetch('/api/cleanup/trigger', {
-      method: 'POST'
-    });
-
+    const response = await fetch('/api/cleanup/trigger', { method: 'POST', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Failed to trigger cleanup');
-
-    const result = await response.json();
-    alert('Data cleanup started successfully! Check the console for progress.');
-
+    notify('Data cleanup started successfully.', 'success');
   } catch (error) {
-    console.error('Error triggering cleanup:', error);
-    alert('Failed to trigger cleanup: ' + error.message);
-  } finally {
-    const button = document.getElementById('cleanup-btn');
-    if (button) {
-      button.disabled = false;
-      button.textContent = 'Clean Up Data';
-    }
+    notify('Failed to trigger cleanup: ' + error.message, 'error');
   }
 }
 
-/**
- * Check WhatsApp connection status
- */
 async function checkWhatsAppStatus() {
   try {
-    const response = await fetch('/api/whatsapp/status');
+    const response = await fetch('/api/whatsapp/status', { credentials: 'same-origin' });
     if (!response.ok) throw new Error('Failed to fetch status');
-    
     const status = await response.json();
     updateConnectionStatus(status);
   } catch (error) {
@@ -815,262 +643,223 @@ async function checkWhatsAppStatus() {
   }
 }
 
-/**
- * Update connection status display
- */
 function updateConnectionStatus(status) {
   const indicator = document.getElementById('connection-indicator');
   const text = document.getElementById('connection-text');
-  
-  if (!indicator || !text) return; // Elements don't exist on this page
-  
-  // Clear existing classes
-  indicator.className = 'status-indicator';
-  
-  // Handle both legacy and Wasender API status formats
+  if (!indicator || !text) return;
+
+  indicator.className = 'status-dot';
+
   const isAuthenticated = status.isAuthenticated || status.authenticated;
   const isReady = status.isReady || status.ready;
-  const architecture = status.architecture || 'unknown';
-  
+  const architecture = status.architecture || 'wasender';
+
   if (isAuthenticated && isReady) {
     indicator.classList.add('connected');
-    const sessionName = status.sessionName || status.businessNumber || 'WhatsApp User';
-    text.textContent = `Connected: ${sessionName} (${architecture})`;
+    text.textContent = status.sessionName || status.businessNumber || 'Connected';
+  } else if (status.status === 'local_mode' || status.localMode) {
+    indicator.classList.add('connecting');
+    text.textContent = 'Local Mode';
   } else if (isAuthenticated && !isReady) {
     indicator.classList.add('connecting');
-    text.textContent = `Authenticated, initializing... (${architecture})`;
-  } else if (status.qrCode || status.status === 'qr') {
+    text.textContent = 'Initializing…';
+  } else if (status.qrCode || status.status === 'qr' || status.status === 'need_scan') {
     indicator.classList.add('connecting');
-    text.textContent = `Scan QR code to authenticate (${architecture})`;
-  } else if (status.status === 'disconnected') {
+    text.textContent = 'QR scan needed';
+  } else if (status.status === 'disconnected' || status.status === 'service_unavailable') {
     indicator.classList.add('error');
-    text.textContent = `Disconnected (${architecture})`;
-  } else if (status.status === 'service_unavailable') {
-    indicator.classList.add('error');
-    text.textContent = `Service unavailable (${architecture})`;
+    text.textContent = status.status === 'service_unavailable' ? 'Service offline' : 'Disconnected';
   } else {
     indicator.classList.add('connecting');
-    text.textContent = status.message || `Waiting for connection... (${architecture})`;
+    text.textContent = status.message || `Waiting (${architecture})…`;
   }
 }
 
-/**
- * Session Management Functions
- */
-
-// Show session controls modal
 function showSessionControls() {
   const modal = document.getElementById('session-controls-modal');
   if (modal) {
-    modal.style.display = 'block';
+    modal.classList.add('open');
     loadSessionStatus();
     loadSessionMetrics();
   }
 }
 
-// Close session controls modal
 function closeSessionControls() {
   const modal = document.getElementById('session-controls-modal');
   if (modal) {
-    modal.style.display = 'none';
+    modal.classList.remove('open');
   }
 }
 
-// Load session status
 async function loadSessionStatus() {
+  const display = document.getElementById('session-status-display');
+  if (!display) return;
+
   try {
-    const response = await fetch('/api/wasender/session-status');
+    const response = await fetch('/api/wasender/session-status', { credentials: 'same-origin' });
     const data = await response.json();
-    
-    const display = document.getElementById('session-status-display');
-    if (display) {
-      if (data.success) {
-        const info = data.sessionInfo;
-        const status = data.status;
-        const health = data.health;
-        
-        display.innerHTML = `
-<strong>Session Information:</strong>
-Session ID: ${info.sessionId || 'Not available'}
-Session Name: ${info.sessionName || 'Default'}
-Created: ${info.createdAt ? new Date(info.createdAt).toLocaleString() : 'Unknown'}
-Last Connection: ${info.lastSuccessfulConnection ? new Date(info.lastSuccessfulConnection).toLocaleString() : 'Never'}
 
-<strong>Status:</strong>
-Status: ${status.status}
-Connected: ${status.connected ? 'Yes' : 'No'}
-Needs QR: ${status.needsQR ? 'Yes' : 'No'}
-Message: ${status.message || 'No message'}
+    if (data.success) {
+      const info = data.sessionInfo || {};
+      const status = data.status || {};
+      const health = data.health || {};
 
-<strong>Health:</strong>
-Health Score: ${health.healthScore}
-Uptime: ${health.uptime ? Math.floor(health.uptime / 1000 / 60) + ' minutes' : 'N/A'}
-Reconnect Attempts: ${info.reconnectAttempts || 0}
-Connection Failures: ${info.connectionFailures || 0}
-        `;
-      } else {
-        display.innerHTML = `Error: ${data.error || 'Failed to load session status'}`;
-      }
+      display.textContent = [
+        'Session Information',
+        `Session ID: ${info.sessionId || 'Not available'}`,
+        `Session Name: ${info.sessionName || 'Default'}`,
+        `Created: ${info.createdAt ? new Date(info.createdAt).toLocaleString() : 'Unknown'}`,
+        `Last Connection: ${info.lastSuccessfulConnection ? new Date(info.lastSuccessfulConnection).toLocaleString() : 'Never'}`,
+        '',
+        'Status',
+        `Status: ${status.status || 'unknown'}`,
+        `Connected: ${status.connected ? 'Yes' : 'No'}`,
+        `Needs QR: ${status.needsQR ? 'Yes' : 'No'}`,
+        `Message: ${status.message || 'No message'}`,
+        '',
+        'Health',
+        `Health Score: ${health.healthScore ?? 'N/A'}`,
+        `Uptime: ${health.uptime ? Math.floor(health.uptime / 1000 / 60) + ' minutes' : 'N/A'}`,
+        `Reconnect Attempts: ${info.reconnectAttempts || 0}`,
+        `Connection Failures: ${info.connectionFailures || 0}`
+      ].join('\n');
+    } else {
+      display.textContent = `Error: ${data.error || 'Failed to load session status'}`;
     }
   } catch (error) {
-    console.error('Error loading session status:', error);
-    const display = document.getElementById('session-status-display');
-    if (display) {
-      display.innerHTML = `Error: ${error.message}`;
-    }
+    display.textContent = `Error: ${error.message}`;
   }
 }
 
-// Refresh session status
 async function refreshSessionStatus() {
   await loadSessionStatus();
-  // Also refresh the main status
   await checkWhatsAppStatus();
 }
 
-// Load session metrics
 async function loadSessionMetrics() {
+  const display = document.getElementById('session-metrics-display');
+  if (!display) return;
+
   try {
-    const response = await fetch('/api/wasender/metrics');
+    const response = await fetch('/api/wasender/metrics', { credentials: 'same-origin' });
     const data = await response.json();
-    
-    const display = document.getElementById('session-metrics-display');
-    if (display) {
-      if (data.success) {
-        const metrics = data.metrics;
-        
-        display.innerHTML = `
-<strong>Session Metrics:</strong>
-Status: ${metrics.session.status}
-Uptime: ${metrics.session.uptime ? Math.floor(metrics.session.uptime / 1000 / 60) + ' minutes' : 'N/A'}
-Reconnect Attempts: ${metrics.session.reconnectAttempts || 0}
-Connection Failures: ${metrics.session.connectionFailures || 0}
-Monitoring: ${metrics.session.isMonitoring ? 'Active' : 'Inactive'}
 
-<strong>Database Metrics:</strong>
-Total Groups: ${metrics.database.totalGroups}
-Total Messages: ${metrics.database.totalMessages}
-Active Groups (24h): ${metrics.database.activeGroups}
+    if (data.success) {
+      const metrics = data.metrics || {};
+      const session = metrics.session || {};
+      const db = metrics.database || {};
 
-<strong>Webhook Metrics:</strong>
-${typeof metrics.webhook === 'object' && metrics.webhook.message ? 
-  metrics.webhook.message : 
-  'Webhook metrics available'}
-        `;
-      } else {
-        display.innerHTML = `Error: ${data.error || 'Failed to load metrics'}`;
-      }
+      display.textContent = [
+        'Session Metrics',
+        `Status: ${session.status || 'unknown'}`,
+        `Uptime: ${session.uptime ? Math.floor(session.uptime / 1000 / 60) + ' minutes' : 'N/A'}`,
+        `Reconnect Attempts: ${session.reconnectAttempts || 0}`,
+        `Connection Failures: ${session.connectionFailures || 0}`,
+        `Monitoring: ${session.isMonitoring ? 'Active' : 'Inactive'}`,
+        '',
+        'Database Metrics',
+        `Total Groups: ${db.totalGroups ?? 0}`,
+        `Total Messages: ${db.totalMessages ?? 0}`,
+        `Active Groups (24h): ${db.activeGroups ?? 0}`,
+        '',
+        'Webhook Metrics',
+        typeof metrics.webhook === 'object' && metrics.webhook.message
+          ? metrics.webhook.message
+          : 'Webhook metrics available'
+      ].join('\n');
+    } else {
+      display.textContent = `Error: ${data.error || 'Failed to load metrics'}`;
     }
   } catch (error) {
-    console.error('Error loading session metrics:', error);
-    const display = document.getElementById('session-metrics-display');
-    if (display) {
-      display.innerHTML = `Error: ${error.message}`;
-    }
+    display.textContent = `Error: ${error.message}`;
   }
 }
 
-// Reconnect session
 async function reconnectSession() {
   if (!confirm('Reconnect the WhatsApp session?')) return;
-  
   try {
-    const response = await fetch('/api/wasender/reconnect', { method: 'POST' });
+    const response = await fetch('/api/wasender/reconnect', { method: 'POST', credentials: 'same-origin' });
     const data = await response.json();
-    
     if (data.success) {
-      alert('Reconnection initiated successfully!');
+      notify('Reconnection initiated successfully.', 'success');
       await refreshSessionStatus();
     } else {
-      alert('Reconnection failed: ' + (data.error || 'Unknown error'));
+      notify('Reconnection failed: ' + (data.error || 'Unknown error'), 'error');
     }
   } catch (error) {
-    console.error('Error reconnecting session:', error);
-    alert('Reconnection failed: ' + error.message);
+    notify('Reconnection failed: ' + error.message, 'error');
   }
 }
 
-// Disconnect session
 async function disconnectSession() {
   if (!confirm('Are you sure you want to disconnect the WhatsApp session? You will need to scan the QR code again.')) return;
-  
   try {
-    const response = await fetch('/api/wasender/disconnect', { method: 'POST' });
+    const response = await fetch('/api/wasender/disconnect', { method: 'POST', credentials: 'same-origin' });
     const data = await response.json();
-    
     if (data.success) {
-      alert('Session disconnected successfully!');
+      notify('Session disconnected successfully.', 'success');
       await refreshSessionStatus();
     } else {
-      alert('Disconnect failed: ' + (data.error || 'Unknown error'));
+      notify('Disconnect failed: ' + (data.error || 'Unknown error'), 'error');
     }
   } catch (error) {
-    console.error('Error disconnecting session:', error);
-    alert('Disconnect failed: ' + error.message);
+    notify('Disconnect failed: ' + error.message, 'error');
   }
 }
 
-// Force logout
 async function forceLogout() {
   if (!confirm('Force logout will disconnect the session. Continue?')) return;
-  
   try {
-    const response = await fetch('/api/whatsapp/force-logout', { method: 'POST' });
+    const response = await fetch('/api/whatsapp/force-logout', { method: 'POST', credentials: 'same-origin' });
     const data = await response.json();
-    
     if (data.success) {
-      alert('Session logged out successfully!');
+      notify('Session logged out successfully.', 'success');
       await refreshSessionStatus();
     } else {
-      alert('Force logout failed: ' + (data.error || 'Unknown error'));
+      notify('Force logout failed: ' + (data.error || 'Unknown error'), 'error');
     }
   } catch (error) {
-    console.error('Error forcing logout:', error);
-    alert('Force logout failed: ' + error.message);
+    notify('Force logout failed: ' + error.message, 'error');
   }
 }
 
-// Test webhook
 async function testWebhook() {
   try {
-    const response = await fetch('/webhook/test', { 
+    const response = await fetch('/webhook/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({
         event: 'test',
         data: { message: 'Test webhook from dashboard' }
       })
     });
     const data = await response.json();
-    
     if (data.success) {
-      alert('Test webhook sent successfully!');
+      notify('Test webhook sent successfully.', 'success');
     } else {
-      alert('Test webhook failed: ' + (data.error || 'Unknown error'));
+      notify('Test webhook failed: ' + (data.error || 'Unknown error'), 'error');
     }
   } catch (error) {
-    console.error('Error testing webhook:', error);
-    alert('Test webhook failed: ' + error.message);
+    notify('Test webhook failed: ' + error.message, 'error');
   }
 }
 
-// Export session data
 async function exportSessionData() {
   try {
     const [statusResponse, metricsResponse] = await Promise.all([
-      fetch('/api/wasender/session-status'),
-      fetch('/api/wasender/metrics')
+      fetch('/api/wasender/session-status', { credentials: 'same-origin' }),
+      fetch('/api/wasender/metrics', { credentials: 'same-origin' })
     ]);
-    
     const statusData = await statusResponse.json();
     const metricsData = await metricsResponse.json();
-    
+
     const exportData = {
       timestamp: new Date().toISOString(),
       sessionStatus: statusData,
       sessionMetrics: metricsData
     };
-    
+
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1080,28 +869,50 @@ async function exportSessionData() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    
-    alert('Session data exported successfully!');
+
+    notify('Session data exported.', 'success');
   } catch (error) {
-    console.error('Error exporting session data:', error);
-    alert('Export failed: ' + error.message);
+    notify('Export failed: ' + error.message, 'error');
   }
 }
 
-// Clear session data
 async function clearSessionData() {
-  if (!confirm('This will clear session data. Are you sure?')) return;
-  
-  alert('Session data clearing is not implemented yet. This would clear local session cache.');
+  if (!confirm('This will clear local session cache. Continue?')) return;
+  notify('Local session cache clearing is not enabled on the server.', 'warning');
 }
 
-// Close modal when clicking outside
-window.onclick = function(event) {
+async function sendTestAlert() {
+  try {
+    const response = await fetch('/api/alerts/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        priority: 'high',
+        message: 'Test alert from WA Capture Console: WaSender disconnect alert pipeline is active.'
+      })
+    });
+    const data = await response.json();
+    if (data.success) {
+      notify('Test alert sent to AlertOps group.', 'success');
+    } else {
+      notify('Test alert failed: ' + (data.error || 'Unknown error'), 'error');
+    }
+  } catch (error) {
+    notify('Test alert failed: ' + error.message, 'error');
+  }
+}
+
+window.addEventListener('click', (event) => {
   const modal = document.getElementById('session-controls-modal');
   if (event.target === modal) {
     closeSessionControls();
   }
-}
+});
 
-
-
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    closeSessionControls();
+    closeDocumentModal();
+  }
+});

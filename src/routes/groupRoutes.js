@@ -119,7 +119,8 @@ router.get('/fetch-from-api', rateLimit, async (req, res) => {
             throw new Error('Invalid API response format');
         }
 
-        const apiGroups = apiResponse.data.data || [];
+        const rawData = apiResponse.data.data;
+        const apiGroups = Array.isArray(rawData) ? rawData : (Array.isArray(rawData?.items) ? rawData.items : []);
         console.log(`Received ${apiGroups.length} groups from API`);
 
         // Create table if it doesn't exist
@@ -137,6 +138,8 @@ router.get('/fetch-from-api', rateLimit, async (req, res) => {
         // Save to database (upsert - update if exists, create if not)
         const savedGroups = [];
         for (const group of apiGroups) {
+            const groupId = group.jid || group.id;
+            if (!groupId) continue;
             try {
                 await databaseService.sequelize.query(`
                     INSERT INTO whatsapp_group_names (group_name, group_id, img_url)
@@ -148,7 +151,7 @@ router.get('/fetch-from-api', rateLimit, async (req, res) => {
                 `, {
                     replacements: [
                         group.name || 'Unknown Group',
-                        group.id,
+                        groupId,
                         group.imgUrl || null
                     ]
                 });

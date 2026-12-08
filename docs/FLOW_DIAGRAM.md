@@ -2,45 +2,30 @@
 
 ## 🚀 Complete System Flow
 
-### Step 1: WhatsApp Message Reception
+### Step 1: WhatsApp Message Reception & Alerting
 ```
-📱 WhatsApp Message
+📱 WhatsApp Group / Personal Chat Message
     ↓
-🌐 WhatsApp Web Client
-    ↓
-📡 whatsappClient.js → handleIncomingMessage()
+☁️ WaSenderAPI Cloud (https://wasenderapi.com)
+    ├─► [Optional ngrok HTTPS tunnel] → POST /webhook/wasender
+    │       ↓
+    │   📡 WebhookHandler (src/services/wasender/webhookHandler.js)
+    │       ├── Message events → GroupMessageMonitor → DatabaseService
+    │       └── Session / QR / Auth events → WasenderAlertMonitor → AlertOps Telegram
+    └─► 60s Health Poll → WasenderAlertMonitor → AlertingService (service: "matrix")
 ```
 
-### Step 2: Message Processing
+### Step 2: Message Processing & Normalization
 ```
-📝 messageProcessor.js
+📝 GroupMessageMonitor (src/services/wasender/groupMessageMonitor.js)
     ├── processMessage()
-    │   ├── Extract group info
-    │   ├── Extract sender info  
-    │   ├── Extract message content
-    │   ├── Handle attachments
-    │   └── Handle replies
+    │   ├── Deduplicate by message ID
+    │   ├── Accept @g.us groups (+ personal @s.whatsapp.net / @lid if CAPTURE_PERSONAL_MESSAGES=true)
+    │   ├── Normalize flattened messageBody / Baileys message content & attachments
+    │   └── Apply MessageFilterService (unless MESSAGE_FILTER_ENABLED=false)
     │
-    ├── formatPostBankData()
-    │   ├── post_title: '' (blank)
-    │   ├── post_snippet: messageText
-    │   ├── core_source: 'Whatsapp'
-    │   ├── source: 'Whatsapp'
-    │   ├── post_timestamp: timestamp
-    │   ├── post_date: dd/mm/yyyy
-    │   ├── post_time: HH:mm:ss
-    │   ├── author_name: groupName
-    │   ├── author_username: senderName
-    │   ├── post_language: 'hindi'
-    │   ├── analysisStatus: 'NOT_ANALYZED'
-    │   └── WhatsApp specific fields
-    │
-    └── formatAttachmentData()
-        ├── post_bank_id: (linked to PostBank)
-        ├── attachment_type: image/video/audio/document
-        ├── Various attachment paths
-        ├── Metadata
-        └── Processing status
+    └── DatabaseService.saveGroupMessage() → PostBank / CommonAttachment / PostUser
+        └── Emit Socket.IO 'new-message' to Group Streams UI
 ```
 
 ### Step 3: Database Models

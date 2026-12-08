@@ -105,13 +105,17 @@ class GroupMessageMonitor {
                 return { success: true, reason: 'duplicate_ignored' };
             }
 
-            // Filter: Only process group messages
-            if (!this.isGroupMessage(remoteJid)) {
+            // Allow group chats always; allow 1-to-1 personal chats when CAPTURE_PERSONAL_MESSAGES=true
+            const capturePersonal = process.env.CAPTURE_PERSONAL_MESSAGES === 'true';
+            const isGroup = this.isGroupMessage(remoteJid);
+            const isPersonal = this.isDirectChatMessage(remoteJid);
+
+            if (!isGroup && !(capturePersonal && isPersonal)) {
                 this.metrics.personalMessagesIgnored++;
-                logger.debug('Personal message ignored', {
+                logger.debug('Personal/unsupported message ignored', {
                     messageId,
                     remoteJid,
-                    messageType: 'personal',
+                    messageType: isPersonal ? 'personal' : 'other',
                     metadata
                 });
                 return { success: true, reason: 'personal_message_ignored' };
@@ -253,9 +257,17 @@ class GroupMessageMonitor {
             return false;
         }
 
-        // Check for message content or timestamp
-        if (!messageData.message && !messageData.messageTimestamp) {
+        // Check for message content, unified messageBody, or timestamp
+        if (!messageData.message && !messageData.messageBody && !messageData.messageTimestamp) {
             return false;
+        }
+
+        // Normalize flattened WaSender messageBody into Baileys-style conversation if message is absent
+        if (!messageData.message && typeof messageData.messageBody === 'string') {
+            messageData.message = { conversation: messageData.messageBody };
+        }
+        if (!messageData.messageTimestamp) {
+            messageData.messageTimestamp = Math.floor(Date.now() / 1000);
         }
 
         return true;
@@ -275,6 +287,21 @@ class GroupMessageMonitor {
 
         // Group messages end with @g.us
         return remoteJid.endsWith('@g.us');
+    }
+
+    /**
+     * Check if message is from a 1-to-1 direct/personal WhatsApp chat
+     * @param {string} remoteJid - The JID from message key
+     * @returns {boolean} True if direct personal chat
+     */
+    isDirectChatMessage(remoteJid) {
+        if (!remoteJid || typeof remoteJid !== 'string') {
+            return false;
+        }
+        if (remoteJid === 'status@broadcast' || remoteJid.endsWith('@newsletter')) {
+            return false;
+        }
+        return remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
     }
 
     /**
@@ -300,8 +327,9 @@ class GroupMessageMonitor {
         try {
             // Extract basic message information
             const messageKey = messageData.key;
-            const messageContent = messageData.message || {};
-            const messageTimestamp = messageData.messageTimestamp;
+            const messageContent = messageData.message || (typeof messageData.messageBody === 'string' ? { conversation: messageData.messageBody } : {});
+            const rawTs = messageData.messageTimestamp || Math.floor(Date.now() / 1000);
+            const messageTimestamp = typeof rawTs === 'number' ? rawTs : (parseInt(rawTs, 10) || Math.floor(Date.now() / 1000));
 
             // Extract group information
             const groupInfo = await this.extractGroupInfo(messageKey, messageData, metadata);
@@ -387,6 +415,24 @@ class GroupMessageMonitor {
      */
     async extractGroupInfo(messageKey, messageData, metadata = {}) {
         const groupId = messageKey.remoteJid;
+
+        if (!this.isGroupMessage(groupId)) {
+            const rawPhone = messageKey.cleanedSenderPn || messageKey.cleanedParticipantPn || String(groupId || '').split('@')[0];
+            const cleanedPhone = rawPhone ? String(rawPhone).replace(/^\+/, '') : '';
+            const chatLabel = messageData.pushName
+                || (messageData.chat && messageData.chat.name)
+                || (cleanedPhone ? `+${cleanedPhone}` : groupId);
+
+            return {
+                groupId,
+                groupName: chatLabel,
+                groupJid: groupId,
+                isGroup: false,
+                isPersonalChat: true,
+                participantMapping: {},
+                size: 1
+            };
+        }
 
         // Check cache first
         if (this.groupCache.has(groupId)) {

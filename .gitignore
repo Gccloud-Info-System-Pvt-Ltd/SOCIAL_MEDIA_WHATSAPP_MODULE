@@ -3,9 +3,16 @@ node_modules/
 
 # Environment variables
 .env
+.env.*
+!.env.example
+!.env.production.example
 
-# WhatsApp session data
+# WhatsApp session data & runtime storage
 whatsapp-session/
+attachments/
+backups/
+temp/
+tmp/
 
 # Logs
 logs

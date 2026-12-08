@@ -6,10 +6,14 @@ const LoggingService = require('./loggingService');
  */
 class AlertingService {
     constructor(options = {}) {
-        this.logger = LoggingService.getLogger('alerting');
+        this.logger = LoggingService.getServiceLogger('alerting');
+        const defaultWebhookUrl = process.env.ALERT_WEBHOOK_URL || 'https://alert.matrixupp.com/alert/send/group';
+        const defaultChannels = options.channels || (defaultWebhookUrl ? ['console', 'log', 'webhook'] : ['console', 'log']);
         this.config = {
-            enabled: options.enabled !== false,
-            channels: options.channels || ['console', 'log'],
+            enabled: options.enabled !== false && process.env.ALERTS_ENABLED !== 'false',
+            channels: defaultChannels,
+            webhookUrl: options.webhookUrl || defaultWebhookUrl,
+            alertServiceName: options.alertServiceName || process.env.ALERT_SERVICE_NAME || 'matrix',
             rateLimiting: {
                 enabled: options.rateLimiting?.enabled !== false,
                 windowMs: options.rateLimiting?.windowMs || 300000, // 5 minutes
@@ -43,31 +47,35 @@ class AlertingService {
      */
     async sendAlert(alert) {
         if (!this.config.enabled) {
-            return;
+            return { sent: false, reason: 'alerts_disabled' };
         }
 
-        // Check rate limiting
-        if (this.isRateLimited(alert)) {
+        // Check rate limiting (manual_test bypasses window cap unless disabled)
+        if (!alert.bypassRateLimit && this.isRateLimited(alert)) {
             this.logger.warn('Alert rate limited', { 
                 alertType: alert.type,
                 serviceName: alert.serviceName 
             });
-            return;
+            return { sent: false, reason: 'rate_limited' };
         }
 
         // Add alert to history
         this.addToHistory(alert);
 
         // Send through configured channels
+        const channelResults = {};
         const promises = this.config.channels.map(async (channelName) => {
             try {
                 const channel = this.channels[channelName];
                 if (channel) {
                     await channel(alert);
+                    channelResults[channelName] = { success: true };
                 } else {
                     this.logger.warn(`Unknown alert channel: ${channelName}`);
+                    channelResults[channelName] = { success: false, error: 'Unknown channel' };
                 }
             } catch (error) {
+                channelResults[channelName] = { success: false, error: error.message };
                 this.logger.error(`Failed to send alert via ${channelName}`, {
                     error: error.message,
                     alert: alert.id
@@ -76,13 +84,19 @@ class AlertingService {
         });
 
         await Promise.allSettled(promises);
-        
+
         this.logger.info('Alert sent', {
             alertId: alert.id,
             type: alert.type,
             serviceName: alert.serviceName,
             channels: this.config.channels
         });
+
+        return {
+            sent: true,
+            alertId: alert.id,
+            channels: channelResults
+        };
     }
 
     /**
@@ -176,7 +190,7 @@ class AlertingService {
     }
 
     /**
-     * Webhook alert channel
+     * Webhook alert channel (sends to AlertOps / Telegram group endpoint)
      */
     async sendWebhookAlert(alert) {
         if (!this.config.webhookUrl) {
@@ -186,19 +200,22 @@ class AlertingService {
 
         try {
             const axios = require('axios');
-            
+            const validPriorities = new Set(['low', 'medium', 'high', 'critical']);
+            const rawPriority = String(alert.priority || alert.severity || 'high').toLowerCase();
+            const priority = validPriorities.has(rawPriority) ? rawPriority : 'high';
+            const service = alert.service || this.config.alertServiceName || 'matrix';
+
+            const fullMessage = alert.error
+                ? `${alert.message}\nError: ${alert.error}`
+                : alert.message;
+
             const payload = {
-                alert_id: alert.id,
-                type: alert.type,
-                severity: alert.severity,
-                service_name: alert.serviceName,
-                message: alert.message,
-                error: alert.error,
-                timestamp: alert.timestamp,
-                system: 'wasender-migration'
+                service,
+                priority,
+                message: fullMessage
             };
 
-            await axios.post(this.config.webhookUrl, payload, {
+            const response = await axios.post(this.config.webhookUrl, payload, {
                 timeout: 10000,
                 headers: {
                     'Content-Type': 'application/json',
@@ -206,8 +223,14 @@ class AlertingService {
                 }
             });
 
+            return response.data;
         } catch (error) {
-            throw new Error(`Webhook alert failed: ${error.message}`);
+            const status = error.response?.status;
+            const detail = error.response?.data?.detail || error.response?.data?.message;
+            const reason = detail
+                ? `HTTP ${status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`
+                : error.message;
+            throw new Error(`Webhook alert failed: ${reason}`);
         }
     }
 
@@ -312,7 +335,13 @@ class AlertingService {
      * Generate email template for alerts
      */
     generateEmailTemplate(alert) {
-        const severityColor = alert.severity === 'high' ? '#dc3545' : 
+        const escapeHtml = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        const severityColor = alert.severity === 'high' || alert.severity === 'critical' ? '#dc3545' :
                              alert.severity === 'medium' ? '#ffc107' : '#17a2b8';
 
         return `
@@ -333,33 +362,33 @@ class AlertingService {
         <body>
             <div class="alert-container">
                 <div class="alert-header">
-                    <h2>System Alert: ${alert.serviceName}</h2>
+                    <h2>System Alert: ${escapeHtml(alert.serviceName)}</h2>
                 </div>
                 <div class="alert-body">
                     <div class="alert-field">
                         <span class="alert-label">Message:</span>
-                        <span class="alert-value">${alert.message}</span>
+                        <span class="alert-value">${escapeHtml(alert.message)}</span>
                     </div>
                     <div class="alert-field">
                         <span class="alert-label">Service:</span>
-                        <span class="alert-value">${alert.serviceName}</span>
+                        <span class="alert-value">${escapeHtml(alert.serviceName)}</span>
                     </div>
                     <div class="alert-field">
                         <span class="alert-label">Severity:</span>
-                        <span class="alert-value">${alert.severity || 'medium'}</span>
+                        <span class="alert-value">${escapeHtml(alert.severity || 'medium')}</span>
                     </div>
                     <div class="alert-field">
                         <span class="alert-label">Time:</span>
-                        <span class="alert-value">${alert.timestamp}</span>
+                        <span class="alert-value">${escapeHtml(alert.timestamp)}</span>
                     </div>
                     <div class="alert-field">
                         <span class="alert-label">Alert ID:</span>
-                        <span class="alert-value">${alert.id}</span>
+                        <span class="alert-value">${escapeHtml(alert.id)}</span>
                     </div>
                     ${alert.error ? `
                     <div class="error-details">
                         <strong>Error Details:</strong><br>
-                        ${alert.error}
+                        ${escapeHtml(alert.error)}
                     </div>
                     ` : ''}
                 </div>

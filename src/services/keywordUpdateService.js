@@ -69,9 +69,21 @@ class KeywordUpdateService {
             // Calculate initial hash of current data
             await this.calculateCurrentDataHash();
 
-            // Perform initial update check
+            if (process.env.KEYWORD_SYNC_ENABLED === 'false') {
+                logger.info('Remote keyword sync disabled (KEYWORD_SYNC_ENABLED=false); using local youtube_matrix_keywords.json');
+                this.isRunning = true;
+                return;
+            }
+
+            // Perform initial update check (non-fatal if remote API is unreachable)
             logger.info('Performing initial keyword update check...');
-            await this.performUpdate();
+            try {
+                await this.performUpdate();
+            } catch (initialError) {
+                logger.warn('Initial keyword update check failed; continuing with local youtube_matrix_keywords.json', {
+                    error: initialError.message
+                });
+            }
 
             // Start scheduled updates
             this.intervalId = setInterval(() => {

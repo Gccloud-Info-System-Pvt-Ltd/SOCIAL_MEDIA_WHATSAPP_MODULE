@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How It Works — WA Capture Operations</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    .hiw-grid {
+      display: grid;
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .hiw-kpis {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }
+
+    .hiw-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .hiw-kpi-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .hiw-kpi-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hiw-kpi-sub {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .hiw-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .hiw-section-head h2 {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .hiw-pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .hiw-stage {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .hiw-stage:hover {
+      border-color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .hiw-stage-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hiw-step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-full);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 0.82rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hiw-stage h3 {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .hiw-stage p {
+      margin: 0;
+      font-size: 0.86rem;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+
+    .hiw-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: auto;
+      padding-top: 6px;
+    }
+
+    .hiw-tag {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .hiw-split {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .hiw-kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .hiw-kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.86rem;
+    }
+
+    .hiw-kv-row:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .hiw-kv-key {
+      color: var(--text-muted);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .hiw-kv-val {
+      color: var(--text-primary);
+      text-align: right;
+      word-break: break-all;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+    }
+
+    .hiw-table-wrap {
+      overflow-x: auto;
+    }
+
+    .hiw-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    .hiw-table th,
+    .hiw-table td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+    }
+
+    .hiw-table th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+    }
+
+    .hiw-table code {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      background: var(--bg-subtle);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .hiw-diagram {
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      line-height: 1.55;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      overflow-x: auto;
+      color: var(--text-primary);
+      white-space: pre;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-root">
+    <div class="hiw-section-head">
+      <h2>Live Running Telemetry</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" id="hiw-refresh-btn" class="btn btn-secondary btn-sm">Refresh Telemetry</button>
+        <button type="button" id="hiw-test-alert-btn" class="btn btn-primary btn-sm">Open Test Alert</button>
+      </div>
+    </div>
+
+    <section class="hiw-grid hiw-kpis" aria-label="Live runtime metrics">
+      <div class="hiw-card">
+        <div class="hiw-kpi-label">WaSender Session</div>
+        <div class="hiw-kpi-value" id="kpi-wa-status">Loading…</div>
+        <div class="hiw-kpi-sub" id="kpi-wa-sub">Checking session status…</div>
+      </div>
+
+      <div class="hiw-card">
+        <div class="hiw-kpi-label">Webhook Ingestion</div>
+        <div class="hiw-kpi-value" id="kpi-wh-count">—</div>
+        <div class="hiw-kpi-sub" id="kpi-wh-sub">Loading webhook metrics…</div>
+      </div>
+
+      <div class="hiw-card">
+        <div class="hiw-kpi-label">AlertOps Monitor</div>
+        <div class="hiw-kpi-value" id="kpi-alert-status">—</div>
+        <div class="hiw-kpi-sub" id="kpi-alert-sub">Checking alert monitor…</div>
+      </div>
+
+      <div class="hiw-card">
+        <div class="hiw-kpi-label">Chats &amp; Storage</div>
+        <div class="hiw-kpi-value" id="kpi-db-count">—</div>
+        <div class="hiw-kpi-sub" id="kpi-db-sub">Loading groups &amp; attachments…</div>
+      </div>
+    </section>
+
+    <div class="hiw-section-head">
+      <h2>End-to-End Architecture (4 Running Stages)</h2>
+    </div>
+
+    <section class="hiw-pipeline" aria-label="System architecture pipeline">
+      <article class="hiw-stage">
+        <div class="hiw-stage-top">
+          <span class="hiw-step-num">1</span>
+          <span class="badge badge-info">Cloud + Tunnel</span>
+        </div>
+        <h3>WhatsApp &amp; WaSenderAPI</h3>
+        <p>
+          WaSender maintains the paired WhatsApp Web session and pushes incoming/outgoing message events,
+          group metadata changes, and session state changes over HTTPS webhooks. Locally, <code>ngrok</code> exposes
+          port <code>3000</code> so WaSender reaches <code>POST /webhook/wasender</code>.
+        </p>
+        <div class="hiw-tags">
+          <span class="hiw-tag">session: likeislike</span>
+          <span class="hiw-tag">/webhook/wasender</span>
+        </div>
+      </article>
+
+      <article class="hiw-stage">
+        <div class="hiw-stage-top">
+          <span class="hiw-step-num">2</span>
+          <span class="badge badge-info">Ingestion</span>
+        </div>
+        <h3>WebhookHandler &amp; Monitor</h3>
+        <p>
+          Validates incoming payloads, deduplicates message IDs, accepts <code>@g.us</code> groups and
+          optional 1-to-1 chats (<code>CAPTURE_PERSONAL_MESSAGES</code>), and applies 443 keywords + 75 districts
+          via <code>MessageFilterService</code> unless <code>MESSAGE_FILTER_ENABLED=false</code>.
+        </p>
+        <div class="hiw-tags">
+          <span class="hiw-tag">webhookHandler.js</span>
+          <span class="hiw-tag">groupMessageMonitor.js</span>
+        </div>
+      </article>
+
+      <article class="hiw-stage">
+        <div class="hiw-stage-top">
+          <span class="hiw-step-num">3</span>
+          <span class="badge badge-success">Persistence &amp; UI</span>
+        </div>
+        <h3>MySQL, Media &amp; Live Console</h3>
+        <p>
+          Saves normalized messages into <code>post_bank</code>, senders into <code>post_users</code>, decrypted
+          media into <code>./attachments</code> + <code>common_attachments</code>, and emits Socket.IO
+          <code>new-message</code> updates behind HMAC cookie auth (<code>authService.js</code>).
+        </p>
+        <div class="hiw-tags">
+          <span class="hiw-tag">databaseService.js</span>
+          <span class="hiw-tag">mediaRotationService.js</span>
+        </div>
+      </article>
+
+      <article class="hiw-stage">
+        <div class="hiw-stage-top">
+          <span class="hiw-step-num">4</span>
+          <span class="badge badge-warning">Reliability</span>
+        </div>
+        <h3>WaSender AlertOps Monitor</h3>
+        <p>
+          Independently monitors session health every 60s via WaSender REST API plus instant webhook
+          disconnect/QR events. Fires Telegram alerts via <code>AlertingService</code> on threshold breach and
+          sends a <code>low</code> recovery alert when reconnected.
+        </p>
+        <div class="hiw-tags">
+          <span class="hiw-tag">wasenderAlertMonitor.js</span>
+          <span class="hiw-tag">service: matrix</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="hiw-split">
+      <div class="hiw-card">
+        <div class="hiw-section-head">
+          <h2>Data &amp; Alert Flow</h2>
+        </div>
+        <pre class="hiw-diagram" aria-label="Architecture data flow diagram">WhatsApp User / Group
+   │
+   ▼
+WaSender Cloud (https://wasenderapi.com)
+   ├─► Real-time POST ──► [ngrok HTTPS] ──► POST /webhook/wasender
+   │                                           │
+   │        ┌──────────────────────────────────┴─────────────────────────────┐
+   │        ▼                                                                ▼
+   │  Message Events                                               Session / QR / Auth Events
+   │  (upsert, group, personal)                                    (disconnected, logged_out, qr)
+   │        │                                                                │
+   │        ▼                                                                ▼
+   │  GroupMessageMonitor                                          WasenderAlertMonitor
+   │  ├─ Deduplicate ID                                            ├─ Instant Webhook Alert
+   │  ├─ Filter (keywords/districts if enabled)                    └─ 60s API Poll Backup
+   │  └─ MySQL (post_bank, post_users, common_attachments)                   │
+   │        │                                                                ▼
+   │        ▼                                                      AlertingService
+   │  Socket.IO 'new-message' + Express REST APIs                  POST /alert/send/group
+   │  (Auth-protected Console UI)                                  (AlertOps Telegram: matrix)
+   │
+   └─► 90-day Retention Cleanup (MediaRotationService -> ./attachments)</pre>
+      </div>
+
+      <div class="hiw-card">
+        <div class="hiw-section-head">
+          <h2>Active Runtime Configuration</h2>
+        </div>
+        <div class="hiw-kv-list" id="hiw-runtime-config">
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">AlertOps Endpoint</span>
+            <span class="hiw-kv-val" id="cfg-webhook-url">Loading…</span>
+          </div>
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">Alert Service Code</span>
+            <span class="hiw-kv-val" id="cfg-service-code">—</span>
+          </div>
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">Monitor Interval / Threshold</span>
+            <span class="hiw-kv-val" id="cfg-interval">—</span>
+          </div>
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">Local Offline Mode</span>
+            <span class="hiw-kv-val" id="cfg-offline">—</span>
+          </div>
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">Last Health Check</span>
+            <span class="hiw-kv-val" id="cfg-last-check">—</span>
+          </div>
+          <div class="hiw-kv-row">
+            <span class="hiw-kv-key">Media Retention</span>
+            <span class="hiw-kv-val" id="cfg-retention">—</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="hiw-card">
+      <div class="hiw-section-head">
+        <h2>Console Pages &amp; Key Endpoints</h2>
+      </div>
+      <div class="hiw-table-wrap">
+        <table class="hiw-table">
+          <thead>
+            <tr>
+              <th>Page / Endpoint</th>
+              <th>Route</th>
+              <th>Role in Running System</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="/table.html">Message Table</a></td>
+              <td><code>GET /table.html</code> / <code>/api/messages</code></td>
+              <td>Searchable audit table of captured WhatsApp group &amp; personal chat records in MySQL <code>post_bank</code>.</td>
+            </tr>
+            <tr>
+              <td><a href="/dashboard.html">Group Streams</a></td>
+              <td><code>GET /dashboard.html</code> / <code>/api/groups</code></td>
+              <td>Live chat viewer grouped by conversation with decrypted images, audio, video, PDF preview, and Socket.IO updates.</td>
+            </tr>
+            <tr>
+              <td><a href="/group_page.html">Group Directory</a></td>
+              <td><code>GET /group_page.html</code> / <code>/api/groups/fetch-from-api</code></td>
+              <td>Syncs WhatsApp group names/JIDs from WaSender into <code>whatsapp_group_names</code>.</td>
+            </tr>
+            <tr>
+              <td><a href="/media_rotation.html">Media Rotation</a></td>
+              <td><code>GET /media_rotation.html</code> / <code>/api/media-rotation/*</code></td>
+              <td>Scans and cleans media files older than 90 days in <code>./attachments</code> (supports dry-run mode).</td>
+            </tr>
+            <tr>
+              <td><a href="/qr">Session &amp; QR Pairing</a></td>
+              <td><code>GET /qr</code> / <code>/api/whatsapp/status</code></td>
+              <td>Monitors live WaSender connection status (<code>likeislike</code>) and QR code re-authentication.</td>
+            </tr>
+            <tr>
+              <td>Webhook Receiver</td>
+              <td><code>POST /webhook/wasender</code> / <code>GET /webhook/health</code></td>
+              <td>Unauthenticated endpoint for WaSender cloud events (messages, group updates, session status, QR updates).</td>
+            </tr>
+            <tr>
+              <td>AlertOps Monitor</td>
+              <td><code>GET /api/alerts/status</code> / <code>POST /api/alerts/test</code></td>
+              <td>Inspects WaSender disconnect monitor state and triggers immediate test alerts to AlertOps Telegram.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/js/ui-shell.js"></script>
+  <script>
+    uiShell.mountShell({
+      active: 'how-it-works',
+      title: 'How It Works',
+      subtitle: 'Live architecture map, webhook pipeline, and AlertOps health telemetry'
+    });
+
+    function setBadge(el, text, cls) {
+      el.innerHTML = '';
+      const span = document.createElement('span');
+      span.className = 'badge ' + cls;
+      span.textContent = text;
+      el.appendChild(span);
+    }
+
+    async function fetchJsonSafe(url) {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (res.status === 401) {
+        window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+        return null;
+      }
+      if (!res.ok) throw new Error(`${url} returned ${res.status}`);
+      return res.json();
+    }
+
+    async function refreshTelemetry() {
+      try {
+        const [wa, alerts, wh, groups, media] = await Promise.all([
+          fetchJsonSafe('/api/whatsapp/status'),
+          fetchJsonSafe('/api/alerts/status'),
+          fetchJsonSafe('/webhook/health'),
+          fetchJsonSafe('/api/groups'),
+          fetchJsonSafe('/api/media-rotation/stats')
+        ]);
+
+        if (wa) {
+          const waEl = document.getElementById('kpi-wa-status');
+          const status = wa.status || 'unknown';
+          const cls = status === 'connected' ? 'badge-success' : (status === 'local_mode' ? 'badge-warning' : 'badge-danger');
+          setBadge(waEl, status, cls);
+          document.getElementById('kpi-wa-sub').textContent =
+            `Session: ${wa.sessionName || '—'}${wa.phoneNumber ? ' (' + wa.phoneNumber + ')' : ''}`;
+        }
+
+        if (wh) {
+          const m = wh.metrics?.groupMessageMonitor || {};
+          const w = wh.metrics?.webhook || {};
+          document.getElementById('kpi-wh-count').textContent =
+            `${Number(w.totalRequests || 0)} webhooks`;
+          document.getElementById('kpi-wh-sub').textContent =
+            `Saved: ${m.savedMessages || 0} · Filtered: ${m.filteredOutMessages || 0} · Ignored DMs: ${m.personalMessagesIgnored || 0}`;
+        }
+
+        if (alerts?.alertMonitor) {
+          const a = alerts.alertMonitor;
+          const alEl = document.getElementById('kpi-alert-status');
+          setBadge(
+            alEl,
+            a.isRunning ? 'Monitoring Active' : 'Stopped',
+            a.isRunning && a.enabled ? 'badge-success' : 'badge-warning'
+          );
+          document.getElementById('kpi-alert-sub').textContent =
+            `Service: ${a.alertServiceName || 'matrix'} · Session check: ${a.lastStatus || 'unknown'}`;
+
+          document.getElementById('cfg-webhook-url').textContent = a.webhookUrl || 'Not configured';
+          document.getElementById('cfg-service-code').textContent = a.alertServiceName || 'matrix';
+          document.getElementById('cfg-interval').textContent =
+            `Threshold ${a.failureThreshold ?? 2} failures · State: ${a.inAlertState ? 'ALERTING' : 'Healthy'}`;
+          document.getElementById('cfg-offline').textContent = a.localOfflineMode ? 'Yes (paused)' : 'No (live polling)';
+          document.getElementById('cfg-last-check').textContent =
+            a.lastCheckAt ? new Date(a.lastCheckAt).toLocaleString() : 'Pending first check';
+        }
+
+        const groupCount = Array.isArray(groups) ? groups.length : 0;
+        const msgTotal = Array.isArray(groups)
+          ? groups.reduce((acc, g) => acc + (Number(g.message_count) || 0), 0)
+          : 0;
+        document.getElementById('kpi-db-count').textContent =
+          `${groupCount} chats · ${msgTotal} msgs`;
+
+        if (media?.stats) {
+          const st = media.stats;
+          document.getElementById('kpi-db-sub').textContent =
+            `Attachments scanned: ${st.totalFiles || 0} files (${st.totalSizeFormatted || '0 B'})`;
+          document.getElementById('cfg-retention').textContent =
+            `${st.retentionDays || 90} days · Eligible for cleanup: ${st.eligibleFiles || 0}`;
+        } else {
+          document.getElementById('kpi-db-sub').textContent = 'Connected to local MySQL (post_bank)';
+          document.getElementById('cfg-retention').textContent = '90 days';
+        }
+      } catch (err) {
+        uiShell.toast('Could not refresh all telemetry: ' + err.message, 'warning');
+      }
+    }
+
+    document.getElementById('hiw-refresh-btn')?.addEventListener('click', refreshTelemetry);
+    document.getElementById('hiw-test-alert-btn')?.addEventListener('click', () => {
+      if (typeof uiShell.openAlertModal === 'function') {
+        uiShell.openAlertModal();
+      }
+    });
+
+    document.addEventListener('DOMContentLoaded', refreshTelemetry);
+  </script>
+</body>
+</html>

@@ -1,1252 +1,753 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WhatsApp Authentication - QR Code</title>
-    <link rel="stylesheet" href="css/styles.css">
-    <style>
-        .qr-container {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 80vh;
-            padding: 20px;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Session &amp; QR Pairing — WA Capture Operations</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    .qr-workspace {
+      display: flex;
+      justify-content: center;
+      padding: 12px 0 28px;
+    }
 
-        .qr-box {
-            background: white;
-            border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-            padding: 40px;
-            text-align: center;
-            max-width: 500px;
-            width: 100%;
-        }
+    .qr-card {
+      width: 100%;
+      max-width: 540px;
+      padding: 28px;
+      text-align: center;
+    }
 
-        .qr-code {
-            margin: 20px 0;
-            padding: 20px;
-            background: #f8f9fa;
-            border-radius: 8px;
-            border: 2px dashed #dee2e6;
-        }
+    .qr-card h2 {
+      margin: 0 0 6px;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
 
-        .qr-code img {
-            max-width: 300px;
-            width: 100%;
-            height: auto;
-        }
+    .qr-card-sub {
+      margin: 0 0 20px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
 
-        .status-message {
-            padding: 15px;
-            border-radius: 8px;
-            margin: 20px 0;
-            font-weight: 500;
-        }
+    .connection-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      margin-bottom: 18px;
+      font-size: 0.88rem;
+      font-weight: 550;
+      color: var(--text-primary);
+    }
 
-        .status-authenticated {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
+    .status-details-box {
+      margin-top: 14px;
+      padding: 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      display: grid;
+      gap: 4px;
+    }
 
-        .status-waiting {
-            background: #fff3cd;
-            color: #856404;
-            border: 1px solid #ffeaa7;
-        }
+    .qr-timer-container {
+      margin: 16px 0;
+      padding: 12px 14px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      display: grid;
+      gap: 6px;
+      font-size: 0.84rem;
+    }
 
-        .status-error {
-            background: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
+    .qr-timer-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
 
-        .loading-spinner {
-            border: 4px solid #f3f3f3;
-            border-top: 4px solid #007bff;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            animation: spin 1s linear infinite;
-            margin: 20px auto;
-        }
+    .countdown-pill {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: var(--radius-full);
+      background: var(--info-soft);
+      color: var(--info);
+    }
 
-        @keyframes spin {
-            0% {
-                transform: rotate(0deg);
-            }
+    .countdown-pill.warning {
+      background: var(--warning-soft);
+      color: var(--warning);
+    }
 
-            100% {
-                transform: rotate(360deg);
-            }
-        }
+    .countdown-pill.danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
 
-        .refresh-btn {
-            background: #007bff;
-            color: white;
-            border: none;
-            padding: 10px 20px;
-            border-radius: 5px;
-            cursor: pointer;
-            margin-top: 15px;
-        }
+    .qr-frame {
+      position: relative;
+      display: inline-flex;
+      padding: 18px;
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      margin: 8px 0 18px;
+    }
 
-        .refresh-btn:hover {
-            background: #0056b3;
-        }
+    .qr-frame img {
+      max-width: 260px;
+      width: 100%;
+      height: auto;
+      display: block;
+    }
 
-        .qr-timer-container {
-            margin: 15px 0;
-            padding: 15px;
-            background: #f8f9fa;
-            border-radius: 8px;
-            border-left: 4px solid #007bff;
-        }
+    .qr-expired-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.86);
+      color: #ffffff;
+      border-radius: var(--radius-md);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
 
-        .qr-timer,
-        .qr-age {
-            display: flex;
-            justify-content: space-between;
-            margin: 5px 0;
-            font-size: 14px;
-        }
+    .qr-expired-overlay h3 {
+      margin: 0 0 6px;
+      color: #fbbf24;
+      font-size: 1rem;
+    }
 
-        .qr-timer {
-            font-weight: bold;
-            color: #007bff;
-        }
+    .qr-expired-overlay p {
+      margin: 0;
+      font-size: 0.85rem;
+      color: #e2e8f0;
+    }
 
-        .qr-age {
-            color: #6c757d;
-        }
+    .status-box {
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      margin: 14px 0;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
 
-        #timer-countdown {
-            font-family: 'Courier New', monospace;
-            background: #007bff;
-            color: white;
-            padding: 2px 8px;
-            border-radius: 4px;
-        }
+    .status-box.authenticated {
+      background: var(--success-soft);
+      border-color: var(--success-border);
+      color: var(--success);
+    }
 
-        #timer-countdown.warning {
-            background: #ffc107;
-            color: #000;
-        }
+    .status-box.waiting {
+      background: var(--warning-soft);
+      border-color: var(--warning-border);
+      color: var(--warning);
+    }
 
-        #timer-countdown.danger {
-            background: #dc3545;
-            color: white;
-            animation: pulse 1s infinite;
-        }
+    .status-box.error {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
 
-        @keyframes pulse {
-            0% {
-                opacity: 1;
-            }
-
-            50% {
-                opacity: 0.5;
-            }
-
-            100% {
-                opacity: 1;
-            }
-        }
-
-        .qr-expired-overlay {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.8);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 8px;
-        }
-
-        .expired-message {
-            text-align: center;
-            color: white;
-        }
-
-        .expired-message h3 {
-            margin-bottom: 10px;
-            color: #ffc107;
-        }
-
-        .qr-code {
-            position: relative;
-        }
-
-        .qr-actions {
-            display: flex;
-            gap: 10px;
-            justify-content: center;
-            margin-top: 15px;
-        }
-
-
-
-        .connection-status {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 15px 0;
-            padding: 10px;
-            background: #e9ecef;
-            border-radius: 6px;
-        }
-
-        .status-indicator {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            background: #6c757d;
-        }
-
-        .status-indicator.connecting {
-            background: #ffc107;
-            animation: pulse 1s infinite;
-        }
-
-        .status-indicator.connected {
-            background: #28a745;
-        }
-
-        .status-indicator.error {
-            background: #dc3545;
-        }
-
-        .navigation {
-            margin-top: 30px;
-        }
-
-        .nav-link {
-            display: inline-block;
-            margin: 0 10px;
-            padding: 8px 16px;
-            background: #6c757d;
-            color: white;
-            text-decoration: none;
-            border-radius: 4px;
-        }
-
-        .nav-link:hover {
-            background: #545b62;
-        }
-    </style>
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 18px;
+    }
+  </style>
 </head>
-
 <body>
-    <div class="container">
-        <h1>WhatsApp Authentication</h1>
+  <div id="app-root">
+    <div class="qr-workspace">
+      <div class="surface-card qr-card">
+        <h2>WhatsApp Session Pairing</h2>
+        <p class="qr-card-sub">Connect or monitor your active WaSender session</p>
 
-        <div class="qr-container">
-            <div class="qr-box">
-                <h2>🔐 WhatsApp Connection Status</h2>
-
-                <div id="status-container">
-                    <div class="loading-spinner"></div>
-                    <p>Checking authentication status...</p>
-                    <div id="status-details"
-                        style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 6px; font-size: 14px; color: #6c757d;">
-                        <div>🔍 Checking session status...</div>
-                        <div id="attempt-counter" style="margin-top: 5px;">Attempt 1 of 3</div>
-                    </div>
-                </div>
-
-                <div class="connection-status">
-                    <div class="status-indicator" id="connection-indicator"></div>
-                    <span id="connection-text">Connecting to server...</span>
-                </div>
-
-                <div id="qr-container" style="display: none;">
-                    <div class="status-message status-waiting">
-                        <strong>📱 Scan QR Code to Connect</strong><br>
-                        Open WhatsApp on your phone → Settings → Linked Devices → Link a Device
-                    </div>
-
-                    <div class="qr-timer-container">
-                        <div class="qr-timer">
-                            <span id="timer-text">QR Code expires in: </span>
-                            <span id="timer-countdown">--:--</span>
-                        </div>
-                        <div class="qr-age">
-                            <span id="qr-age-text">QR Code generated: </span>
-                            <span id="qr-age-time">--:--</span>
-                        </div>
-                        <div class="qr-info" style="font-size: 12px; color: #6c757d; margin-top: 8px;">
-                            <span>⏱️ QR Code 1/3 - Auto-generates every 45 seconds</span>
-                        </div>
-                    </div>
-
-                    <div class="qr-code">
-                        <img id="qr-image" src="" alt="QR Code" />
-                        <div id="qr-overlay" class="qr-expired-overlay" style="display: none;">
-                            <div class="expired-message">
-                                <h3>⏰ QR Code Expired</h3>
-                                <p>Please refresh to get a new QR code</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="qr-actions">
-                        <button class="refresh-btn" onclick="refreshQR()">🔄 Refresh QR Code</button>
-                    </div>
-                </div>
-
-                <div id="authenticated-container" style="display: none;">
-                    <div class="status-message status-authenticated">
-                        <strong>✅ WhatsApp Connected Successfully!</strong><br>
-                        <span id="connected-phone">Connected to your WhatsApp account</span><br>
-                        <small>System is now capturing messages from your groups</small>
-                    </div>
-                    <div class="success-actions" style="margin-top: 20px;">
-                        <button onclick="window.location.href='/'" class="refresh-btn" style="background: #28a745;">
-                            📊 Go to Dashboard
-                        </button>
-                        <button onclick="window.location.href='/table'" class="refresh-btn"
-                            style="background: #17a2b8; margin-left: 10px;">
-                            📋 View Messages
-                        </button>
-                        <button onclick="showSessionInfo()" class="refresh-btn"
-                            style="background: #6c757d; margin-left: 10px;">
-                            ℹ️ Session Info
-                        </button>
-                        <button onclick="disconnectSession()" class="refresh-btn"
-                            style="background: #dc3545; margin-left: 10px;">
-                            🔌 Disconnect
-                        </button>
-                    </div>
-                </div>
-
-                <div id="error-container" style="display: none;">
-                    <div class="status-message status-error">
-                        <strong>❌ Connection Error</strong><br>
-                        <span id="error-message">Unable to connect to WhatsApp service.</span>
-                    </div>
-                    <button class="refresh-btn" onclick="checkStatus()">🔄 Retry</button>
-                </div>
-
-                <div class="navigation">
-                    <a href="/" class="nav-link">📊 Dashboard</a>
-                    <a href="/table" class="nav-link">📋 Messages</a>
-                </div>
-            </div>
+        <div class="connection-banner">
+          <span class="status-dot" id="qr-page-indicator"></span>
+          <span id="qr-page-status-text">Connecting to server…</span>
         </div>
+
+        <div id="status-container">
+          <div style="padding: 16px 0;"><span class="spinner" aria-hidden="true"></span></div>
+          <p style="margin: 0; color: var(--text-secondary);">Checking authentication status…</p>
+          <div id="status-details" class="status-details-box">
+            <div>Checking session status…</div>
+            <div id="attempt-counter" class="tabular-nums">Attempt 1 of 3</div>
+          </div>
+        </div>
+
+        <div id="qr-container" style="display: none;">
+          <div class="status-box waiting">
+            <strong>Scan QR Code to Connect</strong><br>
+            WhatsApp on phone &rarr; Settings &rarr; Linked Devices &rarr; Link a Device
+          </div>
+
+          <div class="qr-timer-container">
+            <div class="qr-timer-row">
+              <span>QR Code expires in</span>
+              <span id="timer-countdown" class="countdown-pill">--:--</span>
+            </div>
+            <div class="qr-timer-row" style="color: var(--text-muted);">
+              <span>Generated</span>
+              <span id="qr-age-time" class="tabular-nums">--:--</span>
+            </div>
+            <div class="qr-info" style="font-size: 0.78rem; color: var(--text-muted); text-align: left;">
+              <span>QR Code 1/3 — Auto-refreshes every 45 seconds</span>
+            </div>
+          </div>
+
+          <div class="qr-frame">
+            <img id="qr-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="WhatsApp QR Code">
+            <div id="qr-overlay" class="qr-expired-overlay">
+              <div>
+                <h3>QR Code Expired</h3>
+                <p>Refresh below to generate a new QR code.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="qr-refresh-btn" class="btn btn-primary" onclick="refreshQR(event)">Refresh QR Code</button>
+          </div>
+        </div>
+
+        <div id="authenticated-container" style="display: none;">
+          <div class="status-box authenticated">
+            <strong>WhatsApp Connected</strong><br>
+            <span id="connected-phone">Connected to your WhatsApp account</span><br>
+            <small>System is actively capturing messages from monitored groups.</small>
+          </div>
+
+          <div class="action-row">
+            <a href="/dashboard.html" class="btn btn-primary">Open Group Streams</a>
+            <a href="/table.html" class="btn btn-secondary">View Message Table</a>
+            <button type="button" class="btn btn-secondary" onclick="showSessionInfo()">Session Info</button>
+            <button type="button" class="btn btn-danger" onclick="disconnectSession()">Disconnect</button>
+          </div>
+        </div>
+
+        <div id="error-container" style="display: none;">
+          <div class="status-box error">
+            <strong>Connection Error</strong><br>
+            <span id="error-message">Unable to connect to WhatsApp service.</span>
+          </div>
+          <div class="action-row" id="error-actions">
+            <button type="button" id="error-retry-btn" class="btn btn-primary" onclick="checkStatus()">Retry</button>
+          </div>
+        </div>
+      </div>
     </div>
+  </div>
 
-    <script src="/socket.io/socket.io.js"></script>
-    <script>
-        let statusCheckInterval;
-        let qrTimerInterval;
-        let autoRefreshInterval;
-        let qrGeneratedTime = null;
-        const QR_EXPIRY_TIME = 45000; // 45 seconds
-        let lastAuthCheck = 0;
-        let qrAttemptCount = 0;
-        let maxQRAttempts = 3; // Maximum 3 QR attempts
-        let firstQRTime = null;
-        let lastStatusCheck = 0;
-        const MIN_STATUS_CHECK_INTERVAL = 5000; // Minimum 5 seconds between status checks
-        let isAuthenticated = false;
-        let isGeneratingQR = false; // Flag to prevent multiple QR generations
+  <!-- Session Info Modal -->
+  <div id="qr-session-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qr-session-modal-title">
+    <div class="modal-panel" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 id="qr-session-modal-title">Session Diagnostics</h3>
+        <button type="button" class="modal-close-btn" onclick="closeQrSessionModal()" aria-label="Close session info">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="qr-session-modal-body" class="session-info-display">Loading…</div>
+      </div>
+    </div>
+  </div>
 
-        // Initialize Socket.io connection
-        const socket = io();
+  <script src="/js/ui-shell.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    window.uiShell.mountShell({
+      active: 'qr',
+      title: 'Session & QR Pairing',
+      subtitle: 'Authenticate and inspect live WaSender connection health'
+    });
 
-        // Listen for real-time WhatsApp status updates
-        socket.on('whatsapp-status-update', (status) => {
-            console.log('Received real-time status update:', status);
-            handleStatusUpdate(status);
-        });
+    let statusCheckInterval;
+    let qrTimerInterval;
+    let autoRefreshInterval;
+    let qrGeneratedTime = null;
+    const QR_EXPIRY_TIME = 45000;
+    let qrAttemptCount = 0;
+    const maxQRAttempts = 3;
+    let lastStatusCheck = 0;
+    const MIN_STATUS_CHECK_INTERVAL = 5000;
+    let isAuthenticated = false;
+    let isGeneratingQR = false;
 
-        // Handle status updates (both from polling and real-time)
-        function handleStatusUpdate(data) {
-            console.log('Handling status update:', data);
-            hideAllContainers();
+    const socket = io();
+    socket.on('whatsapp-status-update', (status) => {
+      handleStatusUpdate(status);
+    });
 
-            if (data.isAuthenticated === true && data.isReady === true) {
-                console.log('Authentication detected! Showing authenticated state...');
-                isAuthenticated = true;
-                updateConnectionStatus('connected', `Connected as: ${data.businessNumber || 'WhatsApp User'}`);
-                showAuthenticated(data.businessNumber);
-                clearAllIntervals();
+    function updateConnectionStatus(status, message) {
+      const pageInd = document.getElementById('qr-page-indicator');
+      const pageTxt = document.getElementById('qr-page-status-text');
+      const topInd = document.getElementById('connection-indicator');
+      const topTxt = document.getElementById('connection-text');
 
-                // Only refresh page once if not already authenticated
-                if (!sessionStorage.getItem('wasAuthenticated')) {
-                    sessionStorage.setItem('wasAuthenticated', 'true');
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 2000);
-                }
+      if (pageInd) pageInd.className = `status-dot ${status}`;
+      if (pageTxt) pageTxt.textContent = message;
+      if (topInd) topInd.className = `status-dot ${status}`;
+      if (topTxt) topTxt.textContent = message;
+    }
 
-            } else if (data.qrCode) {
-                // Clear "Getting QR code" message and show QR
-                updateConnectionStatus('connecting', 'Scan QR Code to connect');
-                showQRCode(data.qrCode, data.qrCodeTime);
+    function hideAllContainers() {
+      document.getElementById('status-container').style.display = 'none';
+      document.getElementById('qr-container').style.display = 'none';
+      document.getElementById('authenticated-container').style.display = 'none';
+      document.getElementById('error-container').style.display = 'none';
+    }
 
-                // Continue checking status while waiting for scan
-                if (!statusCheckInterval) {
-                    statusCheckInterval = setInterval(checkStatus, 10000); // Check every 10 seconds
-                }
-            } else {
-                updateConnectionStatus('connecting', data.message || 'Initializing...');
-                showError(data.message || 'Waiting for QR code...');
+    function handleStatusUpdate(data) {
+      hideAllContainers();
+      if (data.isAuthenticated === true && data.isReady === true) {
+        isAuthenticated = true;
+        updateConnectionStatus('connected', `Connected: ${data.businessNumber || 'WhatsApp User'}`);
+        showAuthenticated(data.businessNumber);
+        clearAllIntervals();
+      } else if (data.qrCode) {
+        updateConnectionStatus('connecting', 'Scan QR Code to connect');
+        showQRCode(data.qrCode, data.qrCodeTime);
+        if (!statusCheckInterval) {
+          statusCheckInterval = setInterval(checkStatus, 10000);
+        }
+      } else {
+        updateConnectionStatus('connecting', data.message || 'Initializing…');
+        showError(data.message || 'Waiting for QR code…');
+        if (!statusCheckInterval) {
+          statusCheckInterval = setInterval(checkStatus, 8000);
+        }
+      }
+    }
 
-                // Retry if no QR code yet
-                if (!statusCheckInterval) {
-                    statusCheckInterval = setInterval(checkStatus, 8000); // Check every 8 seconds
-                }
-            }
+    async function checkStatus() {
+      try {
+        const now = Date.now();
+        if (now - lastStatusCheck < MIN_STATUS_CHECK_INTERVAL) return;
+        lastStatusCheck = now;
+
+        updateConnectionStatus('connecting', 'Checking status…');
+        const response = await fetch('/api/whatsapp/status', { credentials: 'same-origin' });
+        if (response.status === 401) {
+          window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+          return;
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+
+        const data = await response.json();
+        if (data.architecture === 'wasender') {
+          await handleWasenderStatus(data);
+        } else {
+          handleStatusUpdate({
+            isAuthenticated: data.authenticated || data.isAuthenticated,
+            isReady: data.ready || data.isReady,
+            businessNumber: data.businessPhoneNumber || data.businessNumber,
+            qrCode: data.qrCode,
+            qrCodeTime: data.qrCodeTime,
+            message: data.message
+          });
+        }
+      } catch (error) {
+        updateConnectionStatus('error', 'Server connection failed');
+        showError('Unable to connect to server. Please verify the backend is running.');
+        if (!statusCheckInterval) {
+          statusCheckInterval = setInterval(checkStatus, 15000);
+        }
+      }
+    }
+
+    async function handleWasenderStatus(data) {
+      hideAllContainers();
+      if (data.authenticated && data.status === 'connected') {
+        isAuthenticated = true;
+        updateConnectionStatus('connected', 'Connected via Wasender API');
+        showAuthenticated(data.sessionInfo?.sessionName || data.sessionName || 'Wasender Session');
+        clearAllIntervals();
+      } else if (data.status === 'need_scan' || data.status === 'qr' || data.status === 'created') {
+        if (qrAttemptCount >= maxQRAttempts) {
+          showQRAttemptsExhausted();
+          return;
+        }
+        updateConnectionStatus('connecting', 'Initializing QR code authentication…');
+        await connectAndShowQRCode();
+      } else if (data.status === 'connecting') {
+        updateConnectionStatus('connecting', 'Connecting to WhatsApp…');
+        if (!statusCheckInterval) statusCheckInterval = setInterval(checkStatus, 12000);
+      } else if (data.status === 'disconnected') {
+        updateConnectionStatus('error', 'Session disconnected');
+        showError('WhatsApp session is disconnected. Please reconnect.');
+        addReconnectButton();
+      } else if (data.status === 'local_mode' || data.localMode) {
+        updateConnectionStatus('connecting', 'Local Mode (Offline)');
+        clearAllIntervals();
+        showError('Local mode is active. Add valid WASENDER_API_KEY and WASENDER_PERSONAL_ACCESS_TOKEN in .env and set WASENDER_LOCAL_MODE=false to pair WhatsApp.');
+      } else if (data.status === 'service_unavailable') {
+        updateConnectionStatus('error', 'Service unavailable');
+        showError('Wasender service is not available. Please check server configuration.');
+      } else {
+        updateConnectionStatus('connecting', data.message || 'Initializing session…');
+        if (!statusCheckInterval) statusCheckInterval = setInterval(checkStatus, 15000);
+      }
+    }
+
+    async function connectAndShowQRCode() {
+      try {
+        updateConnectionStatus('connecting', 'Connecting session…');
+        await fetch('/api/wasender/reconnect', { method: 'POST', credentials: 'same-origin' });
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await fetchAndShowQRCode();
+      } catch (error) {
+        showError('Failed to initialize QR code: ' + error.message);
+      }
+    }
+
+    async function fetchAndShowQRCode() {
+      try {
+        if (isGeneratingQR) return;
+        isGeneratingQR = true;
+        updateConnectionStatus('connecting', 'Getting QR code…');
+
+        const response = await fetch('/api/whatsapp/qr', { credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+
+        const data = await response.json();
+        if (data.success && data.qrCode) {
+          updateConnectionStatus('connecting', 'Scan QR Code to connect');
+          showQRCode(data.qrCode, data.timestamp);
+          if (!statusCheckInterval) statusCheckInterval = setInterval(checkStatus, 10000);
+        } else {
+          isGeneratingQR = false;
+          throw new Error(data.error || 'Failed to get QR code');
+        }
+      } catch (error) {
+        showError('Failed to get QR code: ' + error.message);
+        isGeneratingQR = false;
+      }
+    }
+
+    function showAuthenticated(label) {
+      document.getElementById('authenticated-container').style.display = 'block';
+      if (label) {
+        document.getElementById('connected-phone').textContent = `Connected as: ${label}`;
+      }
+    }
+
+    function showQRCode(qrData, qrCodeTime) {
+      try {
+        if (qrAttemptCount >= maxQRAttempts) {
+          showQRAttemptsExhausted();
+          return;
+        }
+        document.getElementById('qr-container').style.display = 'block';
+        const img = document.getElementById('qr-image');
+        img.src = qrData.startsWith('data:') ? qrData : `data:image/png;base64,${qrData}`;
+
+        const isNewQR = !qrGeneratedTime || (qrCodeTime && new Date(qrCodeTime) > qrGeneratedTime);
+        if (isNewQR) {
+          qrAttemptCount++;
+          sessionStorage.setItem('qrAttemptCount', qrAttemptCount.toString());
         }
 
-        // Check authentication status
-        async function checkStatus() {
-            try {
-                // Rate limiting: prevent too frequent API calls
-                const now = Date.now();
-                if (now - lastStatusCheck < MIN_STATUS_CHECK_INTERVAL) {
-                    console.log('Rate limiting: Skipping status check (too frequent)');
-                    return;
-                }
-                lastStatusCheck = now;
+        qrGeneratedTime = new Date();
+        updateQRAttemptDisplay();
+        updateQRAge();
+        startQRTimer(QR_EXPIRY_TIME);
+        document.getElementById('qr-overlay').style.display = 'none';
 
-                updateConnectionStatus('connecting', 'Checking status...');
+        if (qrAttemptCount < maxQRAttempts) {
+          startAutoRefreshWithRemainingTime(QR_EXPIRY_TIME);
+        }
+      } finally {
+        isGeneratingQR = false;
+      }
+    }
 
-                const response = await fetch('/api/whatsapp/status');
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-                }
+    function startQRTimer(durationInMs) {
+      if (qrTimerInterval) clearInterval(qrTimerInterval);
+      const startTime = Date.now();
+      qrTimerInterval = setInterval(() => {
+        const remaining = durationInMs - (Date.now() - startTime);
+        if (remaining <= 0) {
+          showQRExpired();
+          clearInterval(qrTimerInterval);
+        } else {
+          const seconds = Math.ceil(remaining / 1000);
+          const minutes = Math.floor(seconds / 60);
+          const rem = seconds % 60;
+          const timerEl = document.getElementById('timer-countdown');
+          timerEl.textContent = `${minutes}:${rem.toString().padStart(2, '0')}`;
+          timerEl.className = 'countdown-pill';
+          if (remaining < 10000) timerEl.classList.add('danger');
+          else if (remaining < 20000) timerEl.classList.add('warning');
+        }
+        updateQRAge();
+      }, 1000);
+    }
 
-                const data = await response.json();
-                console.log('Status response:', data); // Debug log
+    function updateQRAge() {
+      if (!qrGeneratedTime) return;
+      const seconds = Math.floor((Date.now() - qrGeneratedTime) / 1000);
+      const minutes = Math.floor(seconds / 60);
+      const rem = seconds % 60;
+      document.getElementById('qr-age-time').textContent = `${minutes}:${rem.toString().padStart(2, '0')} ago`;
+    }
 
-                // Handle different architectures
-                if (data.architecture === 'wasender') {
-                    await handleWasenderStatus(data);
-                } else {
-                    // Legacy format
-                    const normalizedData = {
-                        isAuthenticated: data.authenticated || data.isAuthenticated,
-                        isReady: data.ready || data.isReady,
-                        businessNumber: data.businessPhoneNumber || data.businessNumber,
-                        qrCode: data.qrCode,
-                        qrCodeTime: data.qrCodeTime,
-                        message: data.message
-                    };
+    function showQRExpired() {
+      document.getElementById('qr-overlay').style.display = 'flex';
+      const timerEl = document.getElementById('timer-countdown');
+      timerEl.textContent = 'EXPIRED';
+      timerEl.className = 'countdown-pill danger';
+    }
 
-                    handleStatusUpdate(normalizedData);
-                }
+    function showError(message) {
+      document.getElementById('error-container').style.display = 'block';
+      document.getElementById('error-message').textContent = message;
+      const retryBtn = document.getElementById('error-retry-btn');
+      if (retryBtn && !message.includes('exhausted')) {
+        retryBtn.textContent = 'Retry';
+        retryBtn.onclick = checkStatus;
+      }
+    }
 
-            } catch (error) {
-                console.error('Error checking status:', error);
-                updateConnectionStatus('error', 'Server connection failed');
-                showError('Unable to connect to server. Please check if the application is running.');
-                // Retry connection errors more slowly
-                if (!statusCheckInterval) {
-                    statusCheckInterval = setInterval(checkStatus, 15000); // Check every 15 seconds for errors
-                }
-            }
+    async function refreshQR(evt) {
+      const refreshBtn = document.getElementById('qr-refresh-btn');
+      try {
+        if (isGeneratingQR) return;
+        document.getElementById('error-container').style.display = 'none';
+        if (refreshBtn) {
+          refreshBtn.textContent = 'Refreshing…';
+          refreshBtn.disabled = true;
+        }
+        clearAllIntervals();
+
+        const isManual = Boolean(evt && evt.target);
+        if (isManual) {
+          qrAttemptCount = 0;
+          sessionStorage.removeItem('qrAttemptCount');
         }
 
-        // Handle Wasender API status
-        async function handleWasenderStatus(data) {
-            console.log('Handling Wasender status:', data);
+        updateConnectionStatus('connecting', 'Getting fresh QR code…');
+        const statusRes = await fetch('/api/whatsapp/status', { credentials: 'same-origin' });
+        const statusData = await statusRes.json();
 
-            if (data.authenticated && data.status === 'connected') {
-                // Session is connected - show authenticated state
-                console.log('Wasender session connected! Showing authenticated state...');
-                isAuthenticated = true;
-                updateConnectionStatus('connected', `Connected via Wasender API`);
-                showAuthenticated(data.sessionInfo?.sessionName || data.sessionName || 'Wasender Session');
-                clearAllIntervals();
-
-                // Only refresh page once if not already authenticated
-                if (!sessionStorage.getItem('wasAuthenticated')) {
-                    sessionStorage.setItem('wasAuthenticated', 'true');
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 2000);
-                }
-
-            } else if (data.status === 'need_scan' || data.status === 'qr' || data.status === 'created') {
-                // Check if we've exceeded max attempts
-                if (qrAttemptCount >= maxQRAttempts) {
-                    showQRAttemptsExhausted();
-                    return;
-                }
-
-                // Need QR code authentication - first connect then get QR
-                updateConnectionStatus('connecting', 'Initializing QR code authentication...');
-                await connectAndShowQRCode();
-            } else if (data.status === 'connecting') {
-                updateConnectionStatus('connecting', 'Connecting to WhatsApp...');
-                // Continue checking status
-                if (!statusCheckInterval) {
-                    statusCheckInterval = setInterval(checkStatus, 12000); // Check every 12 seconds
-                }
-            } else if (data.status === 'disconnected') {
-                updateConnectionStatus('error', 'Session disconnected');
-                showError('WhatsApp session is disconnected. Please reconnect.');
-                addReconnectButton();
-            } else if (data.status === 'service_unavailable') {
-                updateConnectionStatus('error', 'Service unavailable');
-                showError('Wasender service is not available. Please check server configuration.');
-            } else {
-                updateConnectionStatus('connecting', data.message || 'Initializing session...');
-                // Continue checking status
-                if (!statusCheckInterval) {
-                    statusCheckInterval = setInterval(checkStatus, 15000); // Check every 15 seconds
-                }
-            }
+        if (statusData.architecture === 'wasender') {
+          const reconnectRes = await fetch('/api/wasender/reconnect', { method: 'POST', credentials: 'same-origin' });
+          const reconnectData = await reconnectRes.json();
+          if (!reconnectData.success) throw new Error(reconnectData.error || 'Failed to reconnect session');
+          await new Promise((r) => setTimeout(r, 2000));
+          await fetchAndShowQRCode();
+        } else {
+          await fetch('/api/whatsapp/refresh-qr', { method: 'POST', credentials: 'same-origin' });
+          setTimeout(checkStatus, 2000);
         }
-
-        // Connect session and show QR code for Wasender API
-        async function connectAndShowQRCode() {
-            try {
-                updateConnectionStatus('connecting', 'Connecting session...');
-
-                // First, try to connect the session
-                const connectResponse = await fetch('/api/wasender/reconnect', { method: 'POST' });
-                const connectData = await connectResponse.json();
-
-                console.log('Connect response:', connectData);
-
-                // Wait a moment for the session to initialize
-                await new Promise(resolve => setTimeout(resolve, 2000));
-
-                // Now get the QR code
-                await fetchAndShowQRCode();
-
-            } catch (error) {
-                console.error('Error connecting and showing QR code:', error);
-                showError('Failed to initialize QR code: ' + error.message);
-            }
+      } catch (error) {
+        showError('Failed to refresh QR code: ' + error.message);
+        isGeneratingQR = false;
+      } finally {
+        if (refreshBtn) {
+          refreshBtn.textContent = 'Refresh QR Code';
+          refreshBtn.disabled = false;
         }
+      }
+    }
 
-        // Fetch and show QR code for Wasender API
-        async function fetchAndShowQRCode() {
-            try {
-                // Prevent multiple simultaneous QR fetches
-                if (isGeneratingQR) {
-                    console.log('QR fetch already in progress, skipping...');
-                    return;
-                }
+    function startAutoRefreshWithRemainingTime(remainingTime) {
+      if (autoRefreshInterval) clearTimeout(autoRefreshInterval);
+      if (qrAttemptCount < maxQRAttempts) {
+        autoRefreshInterval = setTimeout(async () => {
+          if (qrAttemptCount < maxQRAttempts) {
+            await refreshQR(null);
+          }
+        }, remainingTime);
+      }
+    }
 
-                isGeneratingQR = true;
-                console.log('Starting QR fetch...');
-                updateConnectionStatus('connecting', 'Getting QR code...');
+    function updateQRAttemptDisplay() {
+      const qrInfo = document.querySelector('.qr-info');
+      if (qrInfo) {
+        qrInfo.textContent = `QR Code ${qrAttemptCount}/${maxQRAttempts} — Auto-refreshes every 45 seconds`;
+      }
+    }
 
-                const response = await fetch('/api/whatsapp/qr');
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-                }
+    function showQRAttemptsExhausted() {
+      hideAllContainers();
+      document.getElementById('error-container').style.display = 'block';
+      const errMsg = document.getElementById('error-message');
+      errMsg.innerHTML = '';
+      const strong = document.createElement('strong');
+      strong.textContent = 'QR Code Attempts Exhausted';
+      const br = document.createElement('br');
+      const info = document.createTextNode(`Used all ${maxQRAttempts} QR code attempts. Click "Refresh QR Code" for new attempts.`);
+      errMsg.append(strong, br, info);
 
-                const data = await response.json();
-                console.log('QR response:', data);
+      const retryBtn = document.getElementById('error-retry-btn');
+      if (retryBtn) {
+        retryBtn.textContent = 'Refresh QR Code';
+        retryBtn.onclick = (e) => refreshQR(e);
+      }
+      updateConnectionStatus('connecting', 'QR attempts exhausted');
+      clearAllIntervals();
+    }
 
-                if (data.success && data.qrCode) {
-                    // Clear the "Getting QR code" message before showing QR
-                    updateConnectionStatus('connecting', 'Scan QR Code to connect');
-                    showQRCode(data.qrCode, data.timestamp);
-                    // Continue checking status while waiting for scan
-                    if (!statusCheckInterval) {
-                        statusCheckInterval = setInterval(checkStatus, 10000); // Check every 10 seconds
-                    }
-                } else {
-                    isGeneratingQR = false; // Reset flag before throwing error
-                    throw new Error(data.error || 'Failed to get QR code');
-                }
-            } catch (error) {
-                console.error('Error fetching QR code:', error);
-                showError('Failed to get QR code: ' + error.message);
-                isGeneratingQR = false; // Reset flag on error
-            }
+    function clearAllIntervals() {
+      if (statusCheckInterval) { clearInterval(statusCheckInterval); statusCheckInterval = null; }
+      if (qrTimerInterval) { clearInterval(qrTimerInterval); qrTimerInterval = null; }
+      if (autoRefreshInterval) { clearTimeout(autoRefreshInterval); autoRefreshInterval = null; }
+    }
+
+    async function performInitialStatusCheck() {
+      isGeneratingQR = false;
+      qrAttemptCount = parseInt(sessionStorage.getItem('qrAttemptCount') || '0', 10) || 0;
+      const statusDetails = document.getElementById('status-details');
+      const attemptCounter = document.getElementById('attempt-counter');
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (attemptCounter) attemptCounter.textContent = `Attempt ${attempt} of 3`;
+        try {
+          await checkStatus();
+          const currentStatus = document.getElementById('qr-page-status-text').textContent;
+          if (currentStatus.includes('Connected') || currentStatus.includes('QR') || currentStatus.includes('Scan')) {
+            break;
+          }
+        } catch (error) {
+          if (statusDetails) {
+            statusDetails.textContent = '';
+            const line1 = document.createElement('div');
+            line1.textContent = `Attempt ${attempt} failed`;
+            const line2 = document.createElement('div');
+            line2.style.color = 'var(--danger)';
+            line2.textContent = error.message;
+            statusDetails.append(line1, line2);
+          }
         }
-
-        // Update connection status indicator
-        function updateConnectionStatus(status, message) {
-            const indicator = document.getElementById('connection-indicator');
-            const text = document.getElementById('connection-text');
-
-            indicator.className = `status-indicator ${status}`;
-            text.textContent = message;
+        if (attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
         }
+      }
+    }
 
-        // Show authenticated state
-        function showAuthenticated(phoneNumber) {
-            document.getElementById('authenticated-container').style.display = 'block';
+    function addReconnectButton() {
+      const actions = document.getElementById('error-actions');
+      if (actions && !actions.querySelector('.reconnect-btn')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary reconnect-btn';
+        btn.textContent = 'Reconnect Session';
+        btn.addEventListener('click', (e) => forceReconnect(e.currentTarget));
+        actions.appendChild(btn);
+      }
+    }
 
-            // Update phone number if available
-            if (phoneNumber) {
-                document.getElementById('connected-phone').textContent = `Connected as: +${phoneNumber}`;
-            }
+    async function forceReconnect(btn) {
+      const originalText = btn.textContent;
+      btn.textContent = 'Reconnecting…';
+      btn.disabled = true;
+      updateConnectionStatus('connecting', 'Attempting to reconnect…');
 
-            // Show success message
-            console.log('WhatsApp authentication successful!');
+      try {
+        const response = await fetch('/api/wasender/reconnect', { method: 'POST', credentials: 'same-origin' });
+        const data = await response.json();
+        if (!data.success) throw new Error(data.error || 'Reconnection failed');
+        updateConnectionStatus('connecting', 'Reconnection initiated…');
+        setTimeout(checkStatus, 2000);
+      } catch (error) {
+        showError('Failed to reconnect: ' + error.message);
+      } finally {
+        btn.textContent = originalText;
+        btn.disabled = false;
+      }
+    }
+
+    async function showSessionInfo() {
+      const modal = document.getElementById('qr-session-modal');
+      const body = document.getElementById('qr-session-modal-body');
+      if (modal) modal.classList.add('open');
+      if (body) body.textContent = 'Loading session info…';
+
+      try {
+        const response = await fetch('/api/wasender/session-status', { credentials: 'same-origin' });
+        const data = await response.json();
+        if (!data.success) throw new Error(data.error || 'Failed to get session info');
+
+        const info = data.sessionInfo || {};
+        const status = data.status || {};
+        const health = data.health || {};
+
+        body.textContent = [
+          'Session Information',
+          `Session ID: ${info.sessionId || 'Not available'}`,
+          `Session Name: ${info.sessionName || 'Default'}`,
+          `Created: ${info.createdAt ? new Date(info.createdAt).toLocaleString() : 'Unknown'}`,
+          `Last Connection: ${info.lastSuccessfulConnection ? new Date(info.lastSuccessfulConnection).toLocaleString() : 'Never'}`,
+          `Reconnect Attempts: ${info.reconnectAttempts || 0}`,
+          `Connection Failures: ${info.connectionFailures || 0}`,
+          '',
+          'Status',
+          `Status: ${status.status || 'unknown'}`,
+          `Message: ${status.message || 'No message'}`,
+          `Connected: ${status.connected ? 'Yes' : 'No'}`,
+          `Needs QR: ${status.needsQR ? 'Yes' : 'No'}`,
+          '',
+          'Health',
+          `Uptime: ${health.uptime ? Math.floor(health.uptime / 1000 / 60) + ' minutes' : 'N/A'}`,
+          `Health Score: ${health.healthScore ?? 'N/A'}`,
+          `Last Error: ${health.lastError || 'None'}`
+        ].join('\n');
+      } catch (error) {
+        if (body) body.textContent = 'Failed to load session information: ' + error.message;
+      }
+    }
+
+    function closeQrSessionModal() {
+      const modal = document.getElementById('qr-session-modal');
+      if (modal) modal.classList.remove('open');
+    }
+
+    async function disconnectSession() {
+      if (!confirm('Are you sure you want to disconnect the WhatsApp session? You will need to scan the QR code again.')) return;
+      try {
+        const response = await fetch('/api/wasender/disconnect', { method: 'POST', credentials: 'same-origin' });
+        const data = await response.json();
+        if (data.success) {
+          window.uiShell.toast('Session disconnected.', 'success');
+          checkStatus();
+        } else {
+          window.uiShell.toast('Disconnect failed: ' + (data.error || 'Unknown error'), 'error');
         }
-
-        // Show QR code with timer
-        // function showQRCode(qrData, qrCodeTime) {
-        //     try {
-        //         // Check if we've exceeded max attempts
-        //         if (qrAttemptCount >= maxQRAttempts) {
-        //             showQRAttemptsExhausted();
-        //             return;
-        //         }
-        //
-        //         console.log('showQRCode called with data:', !!qrData, 'server time:', qrCodeTime);
-        //
-        //         document.getElementById('qr-container').style.display = 'block';
-        //         document.getElementById('qr-image').src = `data:image/png;base64,${qrData}`;
-        //
-        //         // Track QR attempts
-        //         const isNewQR = !qrGeneratedTime || (qrCodeTime && new Date(qrCodeTime) > qrGeneratedTime);
-        //
-        //         if (isNewQR) {
-        //             qrAttemptCount++;
-        //             if (!firstQRTime) {
-        //                 firstQRTime = new Date();
-        //             }
-        //             console.log(`NEW QR #${qrAttemptCount}/${maxQRAttempts} generated`);
-        //         } else {
-        //             console.log(`Duplicate QR call ignored - still showing QR #${qrAttemptCount}/${maxQRAttempts}`);
-        //         }
-        //
-        //         // This is for the "ago" timer - time since it appeared on screen
-        //         // We set this to "now" so the "0:01 ago" counter is correct
-        //         qrGeneratedTime = new Date();
-        //         console.log(`QR display time (for 'ago' counter) set to client NOW: ${qrGeneratedTime.toISOString()}`);
-        //
-        //         // --- TIMER SYNC LOGIC ---
-        //         // Calculate the ACTUAL remaining time based on server delay
-        //         let actualRemainingTime = QR_EXPIRY_TIME; // Default to full 45s
-        //         if (qrCodeTime) {
-        //             const serverTime = new Date(qrCodeTime);
-        //             const serverAge = Date.now() - serverTime.getTime();
-        //             // Ensure at least 5 seconds on the timer
-        //             actualRemainingTime = Math.max(QR_EXPIRY_TIME - serverAge, 5000);
-        //             console.log(`Server QR age: ${serverAge}ms. Actual remaining time: ${actualRemainingTime}ms`);
-        //         } else {
-        //             console.log("No server qrCodeTime provided, defaulting to full 45s timer.");
-        //         }
-        //         // --- END TIMER SYNC LOGIC ---
-        //
-        //         updateQRAttemptDisplay();
-        //         updateQRAge(); // Start the "ago" timer
-        //
-        //         // Start VISUAL timer with the ACTUAL remaining time
-        //         startQRTimer(actualRemainingTime);
-        //
-        //         // Hide expired overlay
-        //         document.getElementById('qr-overlay').style.display = 'none';
-        //
-        //         // Schedule AUTO-REFRESH with the SAME actual remaining time
-        //         if (qrAttemptCount < maxQRAttempts) {
-        //             startAutoRefreshWithRemainingTime(actualRemainingTime);
-        //         }
-        //
-        //     } finally {
-        //         // Always reset the generating flag
-        //         isGeneratingQR = false;
-        //     }
-        // }
-
-
-        // Show QR code with timer
-        function showQRCode(qrData, qrCodeTime) {
-            try {
-                // Check if we've exceeded max attempts
-                if (qrAttemptCount >= maxQRAttempts) {
-                    showQRAttemptsExhausted();
-                    return;
-                }
-
-                console.log('showQRCode called with data:', !!qrData, 'server time:', qrCodeTime);
-
-                document.getElementById('qr-container').style.display = 'block';
-                document.getElementById('qr-image').src = `data:image/png;base64,${qrData}`;
-
-                // Track QR attempts
-                const isNewQR = !qrGeneratedTime || (qrCodeTime && new Date(qrCodeTime) > qrGeneratedTime);
-
-                if (isNewQR) {
-                    qrAttemptCount++;
-                    // Store attempt count in session storage
-                    sessionStorage.setItem('qrAttemptCount', qrAttemptCount.toString());
-                    if (!firstQRTime) {
-                        firstQRTime = new Date();
-                    }
-                    console.log(`NEW QR #${qrAttemptCount}/${maxQRAttempts} generated`);
-                } else {
-                    console.log(`Duplicate QR call ignored - still showing QR #${qrAttemptCount}/${maxQRAttempts}`);
-                }
-
-                // FIXED: Always set qrGeneratedTime to current time when QR is displayed on UI
-                qrGeneratedTime = new Date();
-                console.log(`QR display time set to NOW: ${qrGeneratedTime.toISOString()}`);
-
-                // FIXED: Always use the full timer duration (45 seconds) from the moment QR appears on UI
-                // Remove server timestamp sync logic entirely
-                let actualRemainingTime = QR_EXPIRY_TIME; // Always use full 45s
-
-                updateQRAttemptDisplay();
-                updateQRAge(); // Start the "ago" timer
-
-                // Start VISUAL timer with the FULL time (45 seconds)
-                startQRTimer(actualRemainingTime);
-
-                // Hide expired overlay
-                document.getElementById('qr-overlay').style.display = 'none';
-
-                // Schedule AUTO-REFRESH with the FULL time (45 seconds)
-                if (qrAttemptCount < maxQRAttempts) {
-                    startAutoRefreshWithRemainingTime(actualRemainingTime);
-                }
-
-            } finally {
-                // Always reset the generating flag
-                isGeneratingQR = false;
-            }
-        }
-
-
-
-        // Start QR timer - FIXED to use client time
-        // FIXED: Start QR timer based on a specific duration
-        function startQRTimer(durationInMs) {
-            // Clear existing timer
-            if (qrTimerInterval) {
-                clearInterval(qrTimerInterval);
-            }
-
-            // Get the exact start time
-            const startTime = Date.now();
-            console.log(`Starting VISUAL timer for ${durationInMs}ms`);
-
-            qrTimerInterval = setInterval(() => {
-                // Calculate remaining time based on elapsed time
-                const elapsed = Date.now() - startTime;
-                const remaining = durationInMs - elapsed;
-
-                if (remaining <= 0) {
-                    // QR expired
-                    showQRExpired();
-                    clearInterval(qrTimerInterval);
-
-                    // Check if we've reached max attempts
-                    if (qrAttemptCount >= maxQRAttempts) {
-                        console.log(`All ${maxQRAttempts} QR attempts exhausted`);
-                    } else {
-                        console.log(`Visual timer expired (was ${durationInMs / 1000}s long)`);
-                    }
-                } else {
-                    // Update countdown
-                    const seconds = Math.ceil(remaining / 1000);
-                    const minutes = Math.floor(seconds / 60);
-                    const remainingSeconds = seconds % 60;
-
-                    const timerElement = document.getElementById('timer-countdown');
-                    timerElement.textContent = `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
-
-                    // Change color based on remaining time
-                    timerElement.className = '';
-                    if (remaining < 10000) { // Less than 10 seconds - RED
-                        timerElement.className = 'danger';
-                    } else if (remaining < 20000) { // Less than 20 seconds - YELLOW
-                        timerElement.className = 'warning';
-                    }
-                    // 20+ seconds stays BLUE (normal)
-                }
-
-                // Update QR age (time since it appeared on UI)
-                // This is independent of the countdown and uses qrGeneratedTime
-                updateQRAge();
-            }, 1000);
-        }
-
-        // Update QR age display
-        function updateQRAge() {
-            if (qrGeneratedTime) {
-                const now = new Date();
-                const elapsed = now - qrGeneratedTime;
-                const seconds = Math.floor(elapsed / 1000);
-                const minutes = Math.floor(seconds / 60);
-                const remainingSeconds = seconds % 60;
-
-                document.getElementById('qr-age-time').textContent =
-                    `${minutes}:${remainingSeconds.toString().padStart(2, '0')} ago`;
-            }
-        }
-
-        // Show QR expired state
-        function showQRExpired() {
-            document.getElementById('qr-overlay').style.display = 'flex';
-            document.getElementById('timer-countdown').textContent = 'EXPIRED';
-            document.getElementById('timer-countdown').className = 'danger';
-        }
-
-        // Show error
-        function showError(message) {
-            document.getElementById('error-container').style.display = 'block';
-            document.getElementById('error-message').textContent = message;
-
-            // Reset button to default retry behavior for regular errors
-            const retryBtn = document.querySelector('#error-container .refresh-btn');
-            if (retryBtn && !message.includes('exhausted')) {
-                retryBtn.textContent = '🔄 Retry';
-                retryBtn.onclick = checkStatus;
-            }
-        }
-
-        // Hide all containers
-        function hideAllContainers() {
-            document.getElementById('status-container').style.display = 'none';
-            document.getElementById('qr-container').style.display = 'none';
-            document.getElementById('authenticated-container').style.display = 'none';
-            document.getElementById('error-container').style.display = 'none';
-        }
-
-        // Refresh QR code
-        async function refreshQR() {
-            try {
-                // Prevent multiple simultaneous refreshes
-                if (isGeneratingQR) {
-                    console.log('QR refresh already in progress, skipping...');
-                    return;
-                }
-
-                // Hide error container and warning messages when refreshing
-                document.getElementById('error-container').style.display = 'none';
-
-                // Show loading state
-                const refreshBtn = document.querySelector('.refresh-btn');
-                if (refreshBtn) {
-                    const originalText = refreshBtn.textContent;
-                    refreshBtn.textContent = '🔄 Refreshing...';
-                    refreshBtn.disabled = true;
-                }
-
-                // Clear all intervals to prevent conflicts
-                clearAllIntervals();
-
-                // Only reset counter if this is a manual refresh (not auto-refresh)
-                const isManualRefresh = event && event.target;
-                if (isManualRefresh) {
-                    console.log('Manual refresh - Resetting QR attempt counter to 0');
-                    qrAttemptCount = 0;
-                    firstQRTime = null;
-                    // Clear session storage when manually refreshing
-                    sessionStorage.removeItem('qrAttemptCount');
-                } else {
-                    console.log('Auto-refresh - Keeping current attempt count:', qrAttemptCount);
-                }
-
-                updateConnectionStatus('connecting', 'Getting fresh QR code...');
-
-                // First check if we're using Wasender API
-                const statusResponse = await fetch('/api/whatsapp/status');
-                const statusData = await statusResponse.json();
-
-                if (statusData.architecture === 'wasender') {
-                    // For Wasender, we need to connect first, then get QR
-                    console.log(`Refreshing QR code via Wasender API - ${isManualRefresh ? 'Manual' : 'Auto'} refresh`);
-
-                    // Try to reconnect the session to get fresh QR
-                    const reconnectResponse = await fetch('/api/wasender/reconnect', { method: 'POST' });
-                    const reconnectData = await reconnectResponse.json();
-
-                    if (reconnectData.success) {
-                        // Wait a moment for session to initialize
-                        await new Promise(resolve => setTimeout(resolve, 2000));
-
-                        // Now get the QR code
-                        await fetchAndShowQRCode();
-                    } else {
-                        throw new Error(reconnectData.error || 'Failed to reconnect session');
-                    }
-                } else {
-                    // Use legacy refresh endpoint
-                    await fetch('/api/whatsapp/refresh-qr', { method: 'POST' });
-
-                    // Wait a moment for new QR to generate
-                    setTimeout(() => {
-                        checkStatus();
-                    }, 2000);
-                }
-
-                if (refreshBtn) {
-                    refreshBtn.textContent = '🔄 Refresh QR Code';
-                    refreshBtn.disabled = false;
-                }
-
-            } catch (error) {
-                console.error('Error refreshing QR:', error);
-                showError('Failed to refresh QR code: ' + error.message);
-                isGeneratingQR = false; // Reset flag on error
-
-                // Reset button
-                const refreshBtn = document.querySelector('.refresh-btn');
-                if (refreshBtn) {
-                    refreshBtn.textContent = '🔄 Refresh QR Code';
-                    refreshBtn.disabled = false;
-                }
-            }
-        }
-
-
-
-        // Start auto-refresh for QR code every 45 seconds
-        function startAutoRefresh() {
-            // Clear existing auto-refresh
-            if (autoRefreshInterval) {
-                clearInterval(autoRefreshInterval);
-            }
-
-            // Only auto-refresh if we haven't reached max attempts
-            if (qrAttemptCount < maxQRAttempts) {
-                autoRefreshInterval = setInterval(async () => {
-                    console.log(`Auto-refreshing QR code after 45 seconds (will be attempt ${qrAttemptCount + 1}/${maxQRAttempts})`);
-
-                    // Don't auto-refresh if we've already reached max attempts
-                    if (qrAttemptCount >= maxQRAttempts) {
-                        console.log('Max attempts reached, stopping auto-refresh');
-                        clearInterval(autoRefreshInterval);
-                        return;
-                    }
-
-                    await refreshQR();
-                }, QR_EXPIRY_TIME);
-            }
-        }
-
-        // FIXED: Start auto-refresh based on remaining time, not fixed 45s
-        function startAutoRefreshWithRemainingTime(remainingTime) {
-            // Clear existing auto-refresh
-            if (autoRefreshInterval) {
-                clearInterval(autoRefreshInterval);
-            }
-
-            // Only auto-refresh if we haven't reached max attempts
-            if (qrAttemptCount < maxQRAttempts) {
-                console.log(`Scheduling auto-refresh in ${remainingTime}ms (${remainingTime / 1000}s)`);
-
-                autoRefreshInterval = setTimeout(async () => {
-                    console.log(`Auto-refreshing QR code after ${remainingTime / 1000}s (will be attempt ${qrAttemptCount + 1}/${maxQRAttempts})`);
-
-                    // Don't auto-refresh if we've already reached max attempts
-                    if (qrAttemptCount >= maxQRAttempts) {
-                        console.log('Max attempts reached, stopping auto-refresh');
-                        return;
-                    }
-
-                    await refreshQR();
-                }, remainingTime);
-            }
-        }
-
-        // Update QR attempt display
-        function updateQRAttemptDisplay() {
-            const qrInfo = document.querySelector('.qr-info');
-            if (qrInfo) {
-                qrInfo.innerHTML = `
-                    <span>⏱️ QR Code ${qrAttemptCount}/${maxQRAttempts} - Auto-generates every 45 seconds</span>
-                `;
-            }
-        }
-
-        // Show QR attempts exhausted state
-        function showQRAttemptsExhausted() {
-            hideAllContainers();
-            document.getElementById('error-container').style.display = 'block';
-            document.getElementById('error-message').innerHTML = `
-                <strong>⏰ QR Code Attempts Exhausted</strong><br>
-                You've used all ${maxQRAttempts} QR code attempts (${maxQRAttempts * 45} seconds total).<br>
-                <small>Click "Refresh QR Code" to get 3 new attempts.</small>
-            `;
-
-            // Change the button text and function for QR refresh
-            const retryBtn = document.querySelector('#error-container .refresh-btn');
-            if (retryBtn) {
-                retryBtn.textContent = '🔄 Refresh QR Code';
-                retryBtn.onclick = refreshQR; // Use refreshQR instead of checkStatus
-            }
-
-            // Update connection status
-            updateConnectionStatus('connecting', 'QR attempts exhausted - Click refresh for new attempts');
-
-            // Clear all intervals
-            clearAllIntervals();
-        }
-
-        // Clear all intervals
-        function clearAllIntervals() {
-            if (statusCheckInterval) {
-                clearInterval(statusCheckInterval);
-                statusCheckInterval = null;
-            }
-            if (qrTimerInterval) {
-                clearInterval(qrTimerInterval);
-                qrTimerInterval = null;
-            }
-            if (autoRefreshInterval) {
-                clearInterval(autoRefreshInterval);
-                autoRefreshInterval = null;
-            }
-        }
-
-        // Enhanced status checking with retry logic
-        async function performInitialStatusCheck() {
-            console.log('Performing initial status check...');
-
-            // Reset QR generation flag at start
-            isGeneratingQR = false;
-            
-            // Only reset QR attempt count if this is a fresh page load (not a refresh)
-            if (!sessionStorage.getItem('qrAttemptCount')) {
-                qrAttemptCount = 0;
-            } else {
-                qrAttemptCount = parseInt(sessionStorage.getItem('qrAttemptCount')) || 0;
-                console.log('Restored QR attempt count:', qrAttemptCount);
-            }
-
-            // Update status details
-            const statusDetails = document.getElementById('status-details');
-            const attemptCounter = document.getElementById('attempt-counter');
-
-            // Check status 3 times with delays to handle initialization
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                console.log(`Status check attempt ${attempt}/3`);
-
-                if (statusDetails) {
-                    statusDetails.innerHTML = `
-                        <div>🔍 Checking session status...</div>
-                        <div>📡 Connecting to Wasender API...</div>
-                    `;
-                }
-
-                if (attemptCounter) {
-                    attemptCounter.textContent = `Attempt ${attempt} of 3`;
-                }
-
-                try {
-                    await checkStatus();
-
-                    // If we get a definitive status (connected or need_scan), break
-                    const currentStatus = document.getElementById('connection-text').textContent;
-                    if (currentStatus.includes('Connected') || currentStatus.includes('QR') || currentStatus.includes('Waiting for QR scan') || currentStatus.includes('Scan QR Code')) {
-                        console.log('Got definitive status, stopping retry attempts');
-                        break;
-                    }
-
-                } catch (error) {
-                    console.error(`Status check attempt ${attempt} failed:`, error);
-
-                    if (statusDetails) {
-                        statusDetails.innerHTML = `
-                            <div>❌ Attempt ${attempt} failed</div>
-                            <div style="color: #dc3545; font-size: 12px;">${error.message}</div>
-                        `;
-                    }
-                }
-
-                // Wait before next attempt (except for last attempt)
-                if (attempt < 3) {
-                    console.log(`Waiting 3 seconds before attempt ${attempt + 1}...`);
-
-                    if (statusDetails) {
-                        statusDetails.innerHTML = `
-                            <div>⏳ Waiting 3 seconds...</div>
-                            <div>🔄 Preparing next attempt...</div>
-                        `;
-                    }
-
-                    await new Promise(resolve => setTimeout(resolve, 3000));
-                }
-            }
-        }
-
-        // Debug function to check current state
-        function debugCurrentState() {
-            console.log('=== DEBUG STATE ===');
-            console.log('isGeneratingQR:', isGeneratingQR);
-            console.log('qrAttemptCount:', qrAttemptCount);
-            console.log('maxQRAttempts:', maxQRAttempts);
-            console.log('isAuthenticated:', isAuthenticated);
-            console.log('qrGeneratedTime:', qrGeneratedTime);
-            console.log('==================');
-        }
-
-        // Make debug function available globally
-        window.debugQR = debugCurrentState;
-
-        // Start checking status when page loads
-        document.addEventListener('DOMContentLoaded', function () {
-            console.log('Page loaded, starting initial status check...');
-            
-            // Clear authentication flag on fresh page load (not refresh)
-            if (performance.navigation.type === 1) {
-                // This is a refresh, keep the flag
-                console.log('Page refreshed, keeping authentication state');
-            } else {
-                // This is a new navigation, clear the flag
-                sessionStorage.removeItem('wasAuthenticated');
-                console.log('New page load, cleared authentication state');
-            }
-            
-            performInitialStatusCheck();
-        });
-
-        // Clean up intervals when page unloads
-        window.addEventListener('beforeunload', function () {
-            clearAllIntervals();
-        });
-
-        // Add reconnect button for disconnected sessions
-        function addReconnectButton() {
-            const errorContainer = document.getElementById('error-container');
-            if (errorContainer && errorContainer.style.display !== 'none') {
-                const existingBtn = errorContainer.querySelector('.reconnect-btn');
-                if (!existingBtn) {
-                    const reconnectBtn = document.createElement('button');
-                    reconnectBtn.className = 'refresh-btn reconnect-btn';
-                    reconnectBtn.style.marginLeft = '10px';
-                    reconnectBtn.style.background = '#17a2b8';
-                    reconnectBtn.textContent = '🔗 Reconnect Session';
-                    reconnectBtn.onclick = forceReconnect;
-
-                    const retryBtn = errorContainer.querySelector('.refresh-btn');
-                    if (retryBtn) {
-                        retryBtn.parentNode.insertBefore(reconnectBtn, retryBtn.nextSibling);
-                    }
-                }
-            }
-        }
-
-        // Force reconnect session
-        async function forceReconnect() {
-            try {
-                const btn = event.target;
-                const originalText = btn.textContent;
-                btn.textContent = '🔗 Reconnecting...';
-                btn.disabled = true;
-
-                updateConnectionStatus('connecting', 'Attempting to reconnect...');
-
-                const response = await fetch('/api/wasender/reconnect', { method: 'POST' });
-                const data = await response.json();
-
-                if (data.success) {
-                    updateConnectionStatus('connecting', 'Reconnection initiated, checking status...');
-                    // Wait a moment then check status
-                    setTimeout(() => {
-                        checkStatus();
-                    }, 2000);
-                } else {
-                    throw new Error(data.error || 'Reconnection failed');
-                }
-
-                btn.textContent = originalText;
-                btn.disabled = false;
-
-            } catch (error) {
-                console.error('Error reconnecting:', error);
-                showError('Failed to reconnect: ' + error.message);
-
-                const btn = event.target;
-                btn.textContent = '🔗 Reconnect Session';
-                btn.disabled = false;
-            }
-        }
-
-        // Show session information
-        async function showSessionInfo() {
-            try {
-                const response = await fetch('/api/wasender/session-status');
-                const data = await response.json();
-
-                if (data.success) {
-                    const info = data.sessionInfo;
-                    const status = data.status;
-                    const health = data.health;
-
-                    const infoText = `
-Session Information:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🆔 Session ID: ${info.sessionId || 'Not available'}
-📱 Session Name: ${info.sessionName || 'Default'}
-📅 Created: ${info.createdAt ? new Date(info.createdAt).toLocaleString() : 'Unknown'}
-🔗 Last Connection: ${info.lastSuccessfulConnection ? new Date(info.lastSuccessfulConnection).toLocaleString() : 'Never'}
-🔄 Reconnect Attempts: ${info.reconnectAttempts || 0}
-❌ Connection Failures: ${info.connectionFailures || 0}
-📊 Monitoring: ${info.isMonitoring ? 'Active' : 'Inactive'}
-
-Status:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🟢 Status: ${status.status}
-💬 Message: ${status.message || 'No message'}
-🔌 Connected: ${status.connected ? 'Yes' : 'No'}
-🔑 Needs QR: ${status.needsQR ? 'Yes' : 'No'}
-
-Health:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-⏱️ Uptime: ${health.uptime ? Math.floor(health.uptime / 1000 / 60) + ' minutes' : 'N/A'}
-💚 Health Score: ${health.healthScore}
-🚨 Last Error: ${health.lastError || 'None'}
-                    `;
-
-                    alert(infoText);
-                } else {
-                    throw new Error(data.error || 'Failed to get session info');
-                }
-            } catch (error) {
-                console.error('Error getting session info:', error);
-                alert('Failed to get session information: ' + error.message);
-            }
-        }
-
-        // Disconnect session
-        async function disconnectSession() {
-            if (!confirm('Are you sure you want to disconnect the WhatsApp session? You will need to scan the QR code again.')) {
-                return;
-            }
-
-            try {
-                const response = await fetch('/api/wasender/disconnect', { method: 'POST' });
-                const data = await response.json();
-
-                if (data.success) {
-                    alert('Session disconnected successfully. Please scan QR code to reconnect.');
-                    // Refresh the page to show QR code
-                    window.location.reload();
-                } else {
-                    throw new Error(data.error || 'Disconnect failed');
-                }
-            } catch (error) {
-                console.error('Error disconnecting session:', error);
-                alert('Failed to disconnect session: ' + error.message);
-            }
-        }
-
-        // Add keyboard shortcuts
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'r' && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                refreshQR();
-            }
-            if (e.key === 'i' && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                showSessionInfo();
-            }
-        });
-    </script>
+      } catch (error) {
+        window.uiShell.toast('Disconnect failed: ' + error.message, 'error');
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      performInitialStatusCheck();
+    });
+
+    window.addEventListener('beforeunload', clearAllIntervals);
+    window.addEventListener('click', (e) => {
+      const modal = document.getElementById('qr-session-modal');
+      if (e.target === modal) closeQrSessionModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeQrSessionModal();
+    });
+  </script>
 </body>
-
 </html>

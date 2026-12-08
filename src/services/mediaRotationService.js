@@ -10,7 +10,7 @@ const { getServiceLogger } = require('./loggingService');
 
 class MediaRotationService {
   constructor(basePath = null) {
-    this.baseAttachmentPath = basePath || process.env.ATTACHMENT_PATH || '/Users/apple1/Downloads/WHATSAPP_DOCS/';
+    this.baseAttachmentPath = basePath || process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
     this.logger = getServiceLogger('media-rotation');
     this.historyFilePath = path.join(__dirname, '../../logs/media-rotation-history.json');
     this.isProcessing = false;

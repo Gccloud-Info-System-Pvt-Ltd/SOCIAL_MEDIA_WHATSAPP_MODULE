@@ -10,7 +10,7 @@ const wasenderConfig = require('../../config/wasenderConfig');
 const GroupMessageMonitor = require('./groupMessageMonitor');
 
 class WebhookHandler {
-    constructor(sessionManager = null, databaseService = null, wasenderClient = null) {
+    constructor(sessionManager = null, databaseService = null, wasenderClient = null, alertMonitor = null) {
         this.webhookSecret = process.env.WASENDER_WEBHOOK_SECRET;
         this.rateLimiter = this.createRateLimiter();
         this.ipWhitelist = this.loadIPWhitelist();
@@ -18,8 +18,9 @@ class WebhookHandler {
         // Initialize GroupMessageMonitor with database service and wasender client
         this.groupMessageMonitor = new GroupMessageMonitor(databaseService, wasenderClient);
 
-        // Store reference to SessionManager for session event handling
+        // Store reference to SessionManager and AlertMonitor for session event handling
         this.sessionManager = sessionManager;
+        this.alertMonitor = alertMonitor;
 
         // Initialize metrics for monitoring
         this.metrics = {
@@ -37,6 +38,11 @@ class WebhookHandler {
     setSessionManager(sessionManager) {
         this.sessionManager = sessionManager;
         logger.info('SessionManager reference set in WebhookHandler');
+    }
+
+    setAlertMonitor(alertMonitor) {
+        this.alertMonitor = alertMonitor;
+        logger.info('AlertMonitor reference set in WebhookHandler');
     }
 
     /**
@@ -311,6 +317,8 @@ class WebhookHandler {
                 'messages.update': this.handleMessageUpdate.bind(this),
                 'messages.received': this.handleMessageUpsert.bind(this), // Alias for messages.upsert
                 'messages-group.received': this.handleMessageUpsert.bind(this), // Alias for messages.upsert
+                'messages-personal.received': this.handleMessageUpsert.bind(this), // 1-to-1 personal chat messages
+                'groups.upsert': this.handleGroupUpsert.bind(this),
                 'session.status': this.handleSessionStatus.bind(this),
                 'qrcode.updated': this.handleQRCodeUpdate.bind(this),
                 'connection.update': this.handleConnectionUpdate.bind(this),
@@ -354,24 +362,22 @@ class WebhookHandler {
      */
     async handleMessageUpsert(eventData, metadata = {}) {
         try {
-            if (!eventData || !eventData.messages) {
+            if (!eventData || typeof eventData !== 'object') {
                 logger.warn('Invalid message upsert data', { eventData, metadata });
                 return;
             }
 
-            let { messages } = eventData;
+            let messages = eventData.messages;
 
-            // Handle different message formats
+            // Handle different message formats (array, single object, or flattened eventData)
             if (!messages) {
-                // If no messages field, check if eventData itself is the message
-                if (eventData.key && eventData.message) {
+                if (eventData.key && (eventData.message || eventData.messageBody)) {
                     messages = [eventData];
                 } else {
                     logger.warn('No messages found in event data', { eventData, metadata });
                     return;
                 }
             } else if (!Array.isArray(messages)) {
-                // If messages is an object, convert to array
                 if (typeof messages === 'object' && messages.key) {
                     messages = [messages];
                 } else {
@@ -444,15 +450,31 @@ class WebhookHandler {
                     processingTime: result.processingTime
                 });
 
-                // If message was successfully processed (not ignored), continue with next steps
+                // If message was saved, emit real-time update to connected web consoles
                 if (result.normalizedMessage) {
-                    // TODO: Route to database service for storage (task 4)
-                    // TODO: Route to media decryption service if has media (task 5)
+                    const nm = result.normalizedMessage;
                     logger.info('Group message ready for database storage', {
                         messageId: result.messageId,
-                        groupId: result.normalizedMessage.groupInfo.groupId,
-                        hasMedia: result.normalizedMessage.hasMedia
+                        groupId: nm.groupInfo.groupId,
+                        hasMedia: nm.hasMedia
                     });
+
+                    if (result.storageResult?.success && global.app?.server?.io) {
+                        const senderDisplay = nm.userInfo?.displayName || nm.userInfo?.phoneNumber || 'Unknown';
+                        global.app.server.io.emit('new-message', {
+                            groupId: nm.groupInfo.groupId,
+                            groupName: nm.groupInfo.groupName,
+                            sender_name: senderDisplay,
+                            author_username: senderDisplay,
+                            author_name: nm.groupInfo.groupName,
+                            post_snippet: nm.messageText || '',
+                            message_text: nm.messageText || '',
+                            post_timestamp: nm.timestamp,
+                            timestamp: nm.timestamp,
+                            reply_to_message_id: nm.replyInfo?.quotedMessageId || null,
+                            reply_text: nm.replyInfo?.quotedText || null
+                        });
+                    }
                 }
             } else {
                 logger.warn('Message processing failed in GroupMessageMonitor', {
@@ -486,6 +508,52 @@ class WebhookHandler {
         ];
 
         return mediaTypes.some(type => message.message[type]);
+    }
+
+    /**
+     * Handle group upsert events by storing group metadata when database is available
+     */
+    async handleGroupUpsert(eventData) {
+        try {
+            const db = this.groupMessageMonitor?.databaseService;
+            if (!db?.sequelize) return;
+
+            const rawGroups = Array.isArray(eventData)
+                ? eventData
+                : Array.isArray(eventData?.groups)
+                    ? eventData.groups
+                    : (eventData?.jid || eventData?.id) ? [eventData] : [];
+
+            if (rawGroups.length === 0) return;
+
+            await db.sequelize.query(`
+                CREATE TABLE IF NOT EXISTS whatsapp_group_names (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    group_name VARCHAR(255) NOT NULL,
+                    group_id VARCHAR(100) NOT NULL UNIQUE,
+                    img_url TEXT NULL,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                )
+            `);
+
+            for (const g of rawGroups) {
+                const groupId = g.jid || g.id;
+                const groupName = g.subject || g.name;
+                if (!groupId || !groupName) continue;
+
+                await db.sequelize.query(`
+                    INSERT INTO whatsapp_group_names (group_name, group_id, img_url)
+                    VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE
+                        group_name = VALUES(group_name),
+                        img_url = COALESCE(VALUES(img_url), img_url),
+                        updated_at = CURRENT_TIMESTAMP
+                `, { replacements: [groupName, groupId, g.imgUrl || null] });
+            }
+        } catch (error) {
+            logger.warn('Failed to handle groups.upsert event', { error: error.message });
+        }
     }
 
     /**
@@ -574,6 +642,11 @@ class WebhookHandler {
                 metadata
             });
 
+            // Forward to AlertMonitor if available
+            if (this.alertMonitor) {
+                await this.alertMonitor.handleWebhookEvent('session.status', eventData);
+            }
+
             // Route to SessionManager if available
             if (this.sessionManager) {
                 await this.sessionManager.handleSessionEvents({
@@ -614,6 +687,11 @@ class WebhookHandler {
                 metadata
             });
 
+            // Forward to AlertMonitor if available
+            if (this.alertMonitor) {
+                await this.alertMonitor.handleWebhookEvent('qrcode.updated', eventData);
+            }
+
             // Route to SessionManager if available
             if (this.sessionManager) {
                 await this.sessionManager.handleSessionEvents({
@@ -650,6 +728,11 @@ class WebhookHandler {
                 metadata
             });
 
+            // Forward to AlertMonitor if available
+            if (this.alertMonitor) {
+                await this.alertMonitor.handleWebhookEvent('connection.update', eventData);
+            }
+
             // Route to SessionManager if available
             if (this.sessionManager) {
                 await this.sessionManager.handleSessionEvents({
@@ -684,6 +767,11 @@ class WebhookHandler {
                 metadata
             });
 
+            // Forward to AlertMonitor if available
+            if (this.alertMonitor) {
+                await this.alertMonitor.handleWebhookEvent('auth.failure', eventData);
+            }
+
             // Route to SessionManager if available
             if (this.sessionManager) {
                 await this.sessionManager.handleSessionEvents({
@@ -717,6 +805,11 @@ class WebhookHandler {
                 timestamp,
                 metadata
             });
+
+            // Forward to AlertMonitor if available
+            if (this.alertMonitor) {
+                await this.alertMonitor.handleWebhookEvent('auth.success', eventData);
+            }
 
             // Route to SessionManager if available
             if (this.sessionManager) {

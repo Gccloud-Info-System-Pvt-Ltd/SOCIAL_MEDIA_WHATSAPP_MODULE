@@ -4,14 +4,13 @@ A Node.js application that monitors messages from WhatsApp groups using Wasender
 
 ## Features
 
-- Monitors WhatsApp groups using Wasender API (cloud-based, no browser dependencies)
-- Webhook-based real-time message processing
-- Stores messages in MySQL database with structured data models
-- Real-time web interface for viewing messages by group
-- Automatic session management and reconnection
-- Media file decryption and storage
-- Group message filtering (ignores personal messages)
-- Comprehensive logging and monitoring
+- Monitors WhatsApp groups and optional 1-to-1 personal chats (`CAPTURE_PERSONAL_MESSAGES=true`) using WaSender API
+- Webhook-based real-time message processing (`POST /webhook/wasender`) with Socket.IO live console updates
+- Stores messages, senders, groups, and attachments in MySQL (`post_bank`, `common_attachments`, `post_users`, `whatsapp_group_names`)
+- Enterprise web console (`table.html`, `dashboard.html`, `group_page.html`, `media_rotation.html`, `qr.html`, `how_it_works.html`) protected by signed `HttpOnly` cookie authentication (`/login`)
+- WaSender disconnect & failure alerting (`WasenderAlertMonitor` + `AlertingService`) integrated with AlertOps Telegram (`service: "matrix"`) plus a UI **Test Alert** modal
+- Media file decryption and 90-day retention rotation (`./attachments`)
+- Configurable keyword & district filtering (`MESSAGE_FILTER_ENABLED`, `KEYWORD_SYNC_ENABLED`)
 
 ## Requirements
 
@@ -188,9 +187,16 @@ The system follows a modular architecture with the following components:
 ## API Endpoints
 
 ### Message and Group Endpoints
-- `GET /api/groups`: Returns list of all groups with message counts
-- `GET /api/messages/:groupId`: Returns messages for specific group
+- `GET /api/groups`: Returns all groups from `post_bank` merged with synced `whatsapp_group_names`
+- `GET /api/messages/:groupId`: Returns messages for a specific group or personal chat
 - `GET /api/messages`: Returns all messages with pagination
+- `GET /api/groups/database`: Lists groups saved in `whatsapp_group_names`
+- `GET /api/groups/fetch-from-api`: Syncs groups from WaSender `GET /api/groups` (`jid` / `id`)
+
+### Auth, Alerting & Live Docs Endpoints
+- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+- `GET /api/alerts/status`, `POST /api/alerts/test`: Inspect WaSender disconnect monitor and trigger AlertOps Telegram tests
+- `GET /how-it-works` / `/how_it_works.html`: Live system architecture & telemetry console page
 
 ### Wasender Session Endpoints
 - `GET /api/wasender/session-status`: Returns current session status
@@ -209,26 +215,38 @@ The system follows a modular architecture with the following components:
 │   ├── server.js                 # Express server setup
 │   ├── models/                   # Data models (PostBank, CommonAttachment, PostUser)
 │   ├── services/
-│   │   ├── databaseService.js    # MySQL database operations
-│   │   ├── messageProcessor.js   # Message validation and formatting
-│   │   ├── attachmentService.js  # File attachment handling
+│   │   ├── databaseService.js    # MySQL database operations & auto-migration
+│   │   ├── authService.js        # HMAC-SHA256 session cookies & password hashing
+│   │   ├── alertingService.js    # Console, log, and AlertOps webhook delivery
+│   │   ├── wasenderAlertMonitor.js # Periodic & webhook WaSender health alerting
+│   │   ├── mediaRotationService.js # 90-day retention scan & cleanup
 │   │   └── wasender/             # Wasender API services
 │   │       ├── sessionManager.js     # Session management
 │   │       ├── wasenderClient.js     # API client wrapper
-│   │       ├── webhookHandler.js     # Webhook processing
-│   │       ├── groupMessageMonitor.js # Group message filtering
+│   │       ├── webhookHandler.js     # Webhook processing & Socket.IO emit
+│   │       ├── groupMessageMonitor.js # Group/personal capture & normalization
 │   │       ├── mediaDecryptionService.js # Media decryption
 │   │       └── ngrokService.js       # Development tunnel service
+│   ├── middleware/
+│   │   └── authMiddleware.js     # Page & API session guards
 │   ├── routes/
-│   │   ├── api.js               # API endpoints
+│   │   ├── authRoutes.js        # Login, logout, session endpoints
+│   │   ├── api.js               # Console & alert API endpoints
+│   │   ├── groupRoutes.js       # Group Directory endpoints
 │   │   └── webhook.js           # Webhook routes
 │   └── public/                   # Web interface files
-│       ├── table.html           # Main dashboard HTML
-│       ├── qr.html              # QR code authentication page
+│       ├── login.html           # Admin login page
+│       ├── table.html           # Main Message Table view
+│       ├── dashboard.html       # Group & Chat Streams view
+│       ├── group_page.html      # Group Directory view
+│       ├── media_rotation.html  # Media Retention & Cleanup view
+│       ├── qr.html              # Session & QR pairing view
+│       ├── how_it_works.html    # Interactive architecture & telemetry guide
 │       ├── css/
-│       │   └── styles.css       # CSS styling
+│       │   └── styles.css       # Light/Dark design system tokens
 │       └── js/
-│           └── main.js          # Client-side JavaScript
+│           ├── ui-shell.js      # Shared navigation shell & Alert Test modal
+│           └── main.js          # Group Streams client logic
 ├── .env                          # Environment variables
 └── package.json                  # Project dependencies
 ```

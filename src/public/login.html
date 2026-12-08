@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in — WA Capture Operations</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    .login-layout {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: minmax(340px, 1.05fr) minmax(360px, 0.95fr);
+      background: var(--bg-canvas);
+    }
+
+    .login-aside {
+      position: relative;
+      padding: 48px 52px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(circle at 14% 18%, var(--accent-soft), transparent 46%),
+        linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-subtle) 100%);
+      border-right: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    .login-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+
+    .login-brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius-md);
+      background: var(--accent);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .login-brand-text {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .login-hero {
+      max-width: 500px;
+      margin: 40px 0;
+    }
+
+    .login-hero h1 {
+      font-size: clamp(1.85rem, 2.7vw, 2.45rem);
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      font-weight: 750;
+      color: var(--text-primary);
+      margin: 0 0 16px;
+    }
+
+    .login-hero p {
+      font-size: 1rem;
+      color: var(--text-secondary);
+      margin: 0 0 28px;
+      line-height: 1.6;
+    }
+
+    .capability-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 14px;
+    }
+
+    .capability-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .capability-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .capability-icon svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .capability-title {
+      font-size: 0.9rem;
+      font-weight: 650;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+    }
+
+    .capability-desc {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .login-aside-footer {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 18px;
+    }
+
+    .login-main {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 40px 28px;
+    }
+
+    .login-top-controls {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 410px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .login-card-header {
+      margin-bottom: 24px;
+    }
+
+    .login-card-header h2 {
+      margin: 0 0 6px;
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .login-card-header p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .alert-box {
+      display: none;
+      padding: 11px 13px;
+      border-radius: var(--radius-sm);
+      font-size: 0.85rem;
+      line-height: 1.45;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+
+    .alert-box.show {
+      display: block;
+    }
+
+    .alert-box.error {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .alert-box.warning {
+      background: var(--warning-soft);
+      border-color: var(--warning-border);
+      color: var(--warning);
+    }
+
+    .form-field {
+      margin-bottom: 18px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+
+    .password-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .password-wrap .input {
+      padding-right: 42px;
+    }
+
+    .password-toggle {
+      position: absolute;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .password-toggle:hover {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .password-toggle svg {
+      width: 17px;
+      height: 17px;
+    }
+
+    .form-options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+      gap: 12px;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 10px 16px;
+      font-size: 0.93rem;
+      font-weight: 600;
+    }
+
+    .login-footer-note {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    @media (max-width: 920px) {
+      .login-layout {
+        grid-template-columns: 1fr;
+      }
+      .login-aside {
+        display: none;
+      }
+      .login-main {
+        min-height: 100vh;
+        padding: 24px 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="login-layout">
+    <aside class="login-aside">
+      <a href="/login" class="login-brand">
+        <span class="login-brand-mark">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        </span>
+        <span class="login-brand-text">WA Capture Operations</span>
+      </a>
+
+      <div class="login-hero">
+        <h1>Monitor WhatsApp group intelligence from one console</h1>
+        <p>Inspect filtered group feeds, preview decrypted attachments, manage active WaSender sessions, and control storage retention safely.</p>
+
+        <ul class="capability-list">
+          <li class="capability-item">
+            <span class="capability-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            </span>
+            <div>
+              <div class="capability-title">District & Keyword Matrix</div>
+              <div class="capability-desc">Real-time filtering across English, Hindi, and Hinglish keyword rules before MySQL persistence.</div>
+            </div>
+          </li>
+          <li class="capability-item">
+            <span class="capability-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </span>
+            <div>
+              <div class="capability-title">Media Queue & Document Viewer</div>
+              <div class="capability-desc">Background attachment decryption with inline previews for images, video, audio, and PDFs.</div>
+            </div>
+          </li>
+          <li class="capability-item">
+            <span class="capability-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <div>
+              <div class="capability-title">Protected Session Controls</div>
+              <div class="capability-desc">Signed HttpOnly session authentication guarding QR pairing, group sync, and media rotation.</div>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="login-aside-footer">
+        <span>Wasender API Integration</span>
+        <span>Protected Operator Portal</span>
+      </div>
+    </aside>
+
+    <main class="login-main">
+      <div class="login-top-controls">
+        <button type="button" id="shell-theme-toggle" class="icon-btn" aria-label="Toggle color theme" title="Toggle color theme"></button>
+      </div>
+
+      <div class="login-card">
+        <div class="login-card-header">
+          <h2>Sign in to Console</h2>
+          <p>Enter your operator credentials to access WhatsApp monitoring tools.</p>
+        </div>
+
+        <div id="login-alert" class="alert-box" role="alert" aria-live="assertive"></div>
+
+        <form id="login-form" novalidate>
+          <div class="form-field">
+            <label for="username" class="form-label">Username</label>
+            <input
+              id="username"
+              name="username"
+              type="text"
+              class="input"
+              placeholder="admin"
+              autocomplete="username"
+              required
+              autofocus
+            >
+          </div>
+
+          <div class="form-field">
+            <label for="password" class="form-label">Password</label>
+            <div class="password-wrap">
+              <input
+                id="password"
+                name="password"
+                type="password"
+                class="input"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                required
+              >
+              <button
+                type="button"
+                id="toggle-password-btn"
+                class="password-toggle"
+                aria-label="Show password"
+                aria-pressed="false"
+                title="Show password"
+              >
+                <svg id="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-options">
+            <label class="checkbox-label">
+              <input type="checkbox" id="remember-me" name="rememberMe">
+              <span>Keep me signed in for 7 days</span>
+            </label>
+          </div>
+
+          <button type="submit" id="login-submit-btn" class="btn btn-primary submit-btn">
+            <span id="submit-label">Sign in</span>
+          </button>
+        </form>
+
+        <div class="login-footer-note">
+          Session cookies are HTTP-only and HMAC-signed. Contact your system administrator if credentials need rotation.
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/ui-shell.js"></script>
+  <script>
+    (function () {
+      const form = document.getElementById('login-form');
+      const usernameInput = document.getElementById('username');
+      const passwordInput = document.getElementById('password');
+      const rememberInput = document.getElementById('remember-me');
+      const submitBtn = document.getElementById('login-submit-btn');
+      const submitLabel = document.getElementById('submit-label');
+      const alertBox = document.getElementById('login-alert');
+      const togglePasswordBtn = document.getElementById('toggle-password-btn');
+      const themeBtn = document.getElementById('shell-theme-toggle');
+
+      if (themeBtn && window.uiShell) {
+        const current = document.documentElement.getAttribute('data-theme') || 'light';
+        window.uiShell.applyTheme(current);
+        themeBtn.addEventListener('click', window.uiShell.toggleTheme);
+      }
+
+      const EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+      const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+      togglePasswordBtn.addEventListener('click', () => {
+        const isPassword = passwordInput.type === 'password';
+        passwordInput.type = isPassword ? 'text' : 'password';
+        togglePasswordBtn.setAttribute('aria-pressed', String(isPassword));
+        togglePasswordBtn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+        togglePasswordBtn.title = isPassword ? 'Hide password' : 'Show password';
+        togglePasswordBtn.innerHTML = isPassword ? EYE_OFF : EYE_OPEN;
+      });
+
+      function showAlert(message, type = 'error') {
+        alertBox.textContent = message;
+        alertBox.className = `alert-box show ${type}`;
+      }
+
+      function clearAlert() {
+        alertBox.textContent = '';
+        alertBox.className = 'alert-box';
+      }
+
+      function setLoading(loading) {
+        submitBtn.disabled = loading;
+        if (loading) {
+          submitLabel.innerHTML = '<span class="spinner" aria-hidden="true"></span> Signing in…';
+        } else {
+          submitLabel.textContent = 'Sign in';
+        }
+      }
+
+      // Check auth status and configuration state on load
+      (async function checkStatus() {
+        try {
+          const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data.authenticated) {
+            const params = new URLSearchParams(window.location.search);
+            const next = params.get('next') || '/table.html';
+            window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/table.html';
+            return;
+          }
+          if (data.configured === false) {
+            showAlert('Admin credentials are not configured yet. Set ADMIN_USERNAME and ADMIN_PASSWORD in your .env file and restart the server.', 'warning');
+          }
+        } catch {
+          // Ignore transient network errors
+        }
+      })();
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAlert();
+
+        const username = usernameInput.value.trim();
+        const password = passwordInput.value;
+
+        if (!username) {
+          showAlert('Please enter your username.');
+          usernameInput.focus();
+          return;
+        }
+        if (!password) {
+          showAlert('Please enter your password.');
+          passwordInput.focus();
+          return;
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const next = params.get('next') || '/table.html';
+
+        setLoading(true);
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              username,
+              password,
+              rememberMe: rememberInput.checked,
+              next
+            })
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            showAlert(data.error || 'Unable to sign in. Verify your credentials and try again.');
+            passwordInput.focus();
+            passwordInput.select();
+            return;
+          }
+
+          window.location.href = data.redirectTo || '/table.html';
+        } catch (err) {
+          showAlert('Network error while connecting to server. Please check that the backend is running.');
+        } finally {
+          setLoading(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

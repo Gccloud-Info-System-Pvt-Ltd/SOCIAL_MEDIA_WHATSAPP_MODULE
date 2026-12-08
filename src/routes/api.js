@@ -13,6 +13,14 @@ const express = require('express');
 module.exports = function (dbService, documentViewerService = null) {
   const router = express.Router();
 
+  function isLocalWasenderMode() {
+    if (process.env.WASENDER_LOCAL_MODE === 'true') return true;
+    const token = (process.env.WASENDER_PERSONAL_ACCESS_TOKEN || '').trim();
+    const apiKey = (process.env.WASENDER_API_KEY || '').trim();
+    const isPlaceholder = (val) => !val || /^(your_|change_this|placeholder)/i.test(val);
+    return isPlaceholder(token) || isPlaceholder(apiKey);
+  }
+
   /**
    * Get all groups with message counts
    * GET /api/groups
@@ -70,6 +78,21 @@ module.exports = function (dbService, documentViewerService = null) {
     try {
       console.log('API: Status request received');
 
+      const sessionName = process.env.WASENDER_SESSION_NAME || 'matrixSession';
+
+      if (isLocalWasenderMode()) {
+        return res.json({
+          authenticated: false,
+          isAuthenticated: false,
+          isReady: false,
+          status: 'local_mode',
+          localMode: true,
+          sessionName,
+          message: 'Local mode active — configure WASENDER_* tokens in .env to connect WhatsApp',
+          architecture: 'wasender'
+        });
+      }
+
       // Use Wasender SessionManager (new architecture)
       const sessionManager = global.app?.sessionManager;
       if (!sessionManager) {
@@ -86,7 +109,6 @@ module.exports = function (dbService, documentViewerService = null) {
       console.log('API: Using Wasender SessionManager');
 
       // First, get the session list to find our session
-      const sessionName = process.env.WASENDER_SESSION_NAME || 'matrixSession';
       const sessionData = await getSessionByName(sessionName);
 
       if (!sessionData) {
@@ -172,6 +194,16 @@ module.exports = function (dbService, documentViewerService = null) {
     try {
       console.log('API: Getting QR code');
 
+      if (isLocalWasenderMode()) {
+        return res.status(503).json({
+          success: false,
+          status: 'local_mode',
+          localMode: true,
+          error: 'Local offline mode is active. Add valid WASENDER_API_KEY and WASENDER_PERSONAL_ACCESS_TOKEN in .env and set WASENDER_LOCAL_MODE=false to pair via QR.',
+          architecture: 'wasender'
+        });
+      }
+
       // Get session name from environment or default
       const sessionName = process.env.WASENDER_SESSION_NAME || 'matrixSession';
 
@@ -247,6 +279,15 @@ module.exports = function (dbService, documentViewerService = null) {
    */
   router.post('/whatsapp/refresh-qr', async (req, res) => {
     try {
+      if (isLocalWasenderMode()) {
+        return res.status(503).json({
+          success: false,
+          status: 'local_mode',
+          localMode: true,
+          error: 'Local offline mode is active. Configure real Wasender tokens in .env to refresh QR codes.',
+          architecture: 'wasender'
+        });
+      }
       // Use Wasender SessionManager (new architecture)
       const sessionManager = global.app?.sessionManager;
       if (!sessionManager) {
@@ -453,6 +494,16 @@ module.exports = function (dbService, documentViewerService = null) {
     try {
       console.log('API: Manual reconnection requested');
 
+      if (isLocalWasenderMode()) {
+        return res.status(503).json({
+          success: false,
+          status: 'local_mode',
+          localMode: true,
+          error: 'Local offline mode is active. Configure real Wasender tokens in .env to reconnect.',
+          architecture: 'wasender'
+        });
+      }
+
       // Get session name from environment or default
       const sessionName = process.env.WASENDER_SESSION_NAME || 'matrixSession';
 
@@ -498,6 +549,14 @@ module.exports = function (dbService, documentViewerService = null) {
    */
   router.post('/wasender/create-session', async (req, res) => {
     try {
+      if (isLocalWasenderMode()) {
+        return res.status(503).json({
+          success: false,
+          status: 'local_mode',
+          localMode: true,
+          error: 'Local offline mode is active. Configure real Wasender tokens in .env to create a session.'
+        });
+      }
       const sessionManager = global.app?.sessionManager;
       if (!sessionManager) {
         return res.status(400).json({
@@ -887,6 +946,83 @@ module.exports = function (dbService, documentViewerService = null) {
       console.error('Error searching documents:', error);
       res.status(500).json({
         error: 'Failed to search documents'
+      });
+    }
+  });
+
+  /**
+   * Get WaSender Alert Monitor status & recent alerts
+   * GET /api/alerts/status
+   */
+  router.get('/alerts/status', (req, res) => {
+    const alertMonitor = global.app?.alertMonitor;
+    if (!alertMonitor) {
+      return res.status(503).json({
+        success: false,
+        error: 'Alert monitor not initialized'
+      });
+    }
+
+    return res.json({
+      success: true,
+      alertMonitor: alertMonitor.getStatus()
+    });
+  });
+
+  /**
+   * Send a test alert to the configured AlertOps / Telegram endpoint
+   * POST /api/alerts/test
+   */
+  router.post('/alerts/test', async (req, res) => {
+    try {
+      const alertMonitor = global.app?.alertMonitor;
+      if (!alertMonitor) {
+        return res.status(503).json({
+          success: false,
+          error: 'Alert monitor not initialized'
+        });
+      }
+
+      const body = req.body || {};
+      const priority = ['low', 'medium', 'high', 'critical'].includes(body.priority) ? body.priority : 'high';
+      const customMessage = typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim()
+        : null;
+
+      const result = await alertMonitor.sendTestAlert(customMessage, priority);
+      if (!result || result.sent === false) {
+        return res.status(result?.reason === 'rate_limited' ? 429 : 400).json({
+          success: false,
+          error: result?.reason === 'alerts_disabled'
+            ? 'Alerts are disabled (ALERTS_ENABLED=false)'
+            : result?.reason === 'rate_limited'
+              ? 'Alert test rate limited; please wait before retrying'
+              : 'Alert was not sent',
+          result
+        });
+      }
+
+      const webhookOk = result.channels?.webhook?.success === true;
+
+      if (!webhookOk) {
+        return res.status(502).json({
+          success: false,
+          error: result.channels?.webhook?.error || 'Webhook channel did not succeed',
+          result
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: 'Test alert delivered to ' + alertMonitor.alertingService.config.webhookUrl,
+        result
+      });
+    } catch (error) {
+      console.error('Error sending test alert:', error);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to send test alert',
+        message: error.message
       });
     }
   });

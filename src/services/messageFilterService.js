@@ -394,6 +394,21 @@ class MessageFilterService {
             const hasText = !!(messageData.messageText && messageData.messageText.trim());
             const hasMedia = !!(messageData.mediaInfo && messageData.mediaInfo.hasMedia);
 
+            if (process.env.MESSAGE_FILTER_ENABLED === 'false') {
+                return {
+                    shouldProcess: true,
+                    shouldSave: true,
+                    reason: 'filter_disabled',
+                    scenario: hasMedia ? 'message_with_media' : 'message_only',
+                    filterDetails: {
+                        shouldSave: true,
+                        reason: 'filter_disabled',
+                        districtMatches: [],
+                        keywordMatches: []
+                    }
+                };
+            }
+
             // Case c: Only media, no text - skip
             if (hasMedia && !hasText) {
                 logger.debug('Skipping media-only message (no text to filter)', {
