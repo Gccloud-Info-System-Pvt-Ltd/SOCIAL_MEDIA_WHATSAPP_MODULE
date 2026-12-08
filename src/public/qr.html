@@ -293,8 +293,21 @@
 
     const socket = io();
     socket.on('whatsapp-status-update', (status) => {
+      if (isQRActivelyDisplayed() && status?.status !== 'connected' && !(status?.isAuthenticated && status?.isReady)) {
+        return;
+      }
       handleStatusUpdate(status);
     });
+
+    function isQRActivelyDisplayed() {
+      const qrEl = document.getElementById('qr-container');
+      return Boolean(
+        qrEl &&
+        qrEl.style.display !== 'none' &&
+        qrGeneratedTime &&
+        (Date.now() - qrGeneratedTime.getTime()) < QR_EXPIRY_TIME
+      );
+    }
 
     function updateConnectionStatus(status, message) {
       const pageInd = document.getElementById('qr-page-indicator');
@@ -343,7 +356,10 @@
         if (now - lastStatusCheck < MIN_STATUS_CHECK_INTERVAL) return;
         lastStatusCheck = now;
 
-        updateConnectionStatus('connecting', 'Checking status…');
+        updateConnectionStatus(
+          isQRActivelyDisplayed() ? 'connecting' : 'connecting',
+          isQRActivelyDisplayed() ? 'Scan QR Code to connect' : 'Checking status…'
+        );
         const response = await fetch('/api/whatsapp/status', { credentials: 'same-origin' });
         if (response.status === 401) {
           window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
@@ -374,34 +390,49 @@
     }
 
     async function handleWasenderStatus(data) {
-      hideAllContainers();
       if (data.authenticated && data.status === 'connected') {
+        hideAllContainers();
         isAuthenticated = true;
+        qrAttemptCount = 0;
+        sessionStorage.removeItem('qrAttemptCount');
         updateConnectionStatus('connected', 'Connected via Wasender API');
         showAuthenticated(data.sessionInfo?.sessionName || data.sessionName || 'Wasender Session');
         clearAllIntervals();
       } else if (data.status === 'need_scan' || data.status === 'qr' || data.status === 'created') {
+        // Keep current QR untouched while its 45s countdown is still active
+        if (isQRActivelyDisplayed()) {
+          updateConnectionStatus('connecting', 'Scan QR Code to connect');
+          return;
+        }
+        hideAllContainers();
         if (qrAttemptCount >= maxQRAttempts) {
           showQRAttemptsExhausted();
           return;
         }
         updateConnectionStatus('connecting', 'Initializing QR code authentication…');
-        await connectAndShowQRCode();
+        await fetchAndShowQRCode();
       } else if (data.status === 'connecting') {
+        if (isQRActivelyDisplayed()) return;
+        hideAllContainers();
         updateConnectionStatus('connecting', 'Connecting to WhatsApp…');
         if (!statusCheckInterval) statusCheckInterval = setInterval(checkStatus, 12000);
       } else if (data.status === 'disconnected') {
+        hideAllContainers();
         updateConnectionStatus('error', 'Session disconnected');
         showError('WhatsApp session is disconnected. Please reconnect.');
         addReconnectButton();
       } else if (data.status === 'local_mode' || data.localMode) {
+        hideAllContainers();
         updateConnectionStatus('connecting', 'Local Mode (Offline)');
         clearAllIntervals();
         showError('Local mode is active. Add valid WASENDER_API_KEY and WASENDER_PERSONAL_ACCESS_TOKEN in .env and set WASENDER_LOCAL_MODE=false to pair WhatsApp.');
       } else if (data.status === 'service_unavailable') {
+        hideAllContainers();
         updateConnectionStatus('error', 'Service unavailable');
         showError('Wasender service is not available. Please check server configuration.');
       } else {
+        if (isQRActivelyDisplayed()) return;
+        hideAllContainers();
         updateConnectionStatus('connecting', data.message || 'Initializing session…');
         if (!statusCheckInterval) statusCheckInterval = setInterval(checkStatus, 15000);
       }
@@ -659,6 +690,9 @@
       const originalText = btn.textContent;
       btn.textContent = 'Reconnecting…';
       btn.disabled = true;
+      qrAttemptCount = 0;
+      qrGeneratedTime = null;
+      sessionStorage.removeItem('qrAttemptCount');
       updateConnectionStatus('connecting', 'Attempting to reconnect…');
 
       try {

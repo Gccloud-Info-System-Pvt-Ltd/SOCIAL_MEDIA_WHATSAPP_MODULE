@@ -33,7 +33,7 @@ class WasenderAlertMonitor {
     this.baseURL = process.env.WASENDER_BASE_URL || 'https://wasenderapi.com';
     this.pollIntervalMs = parseInt(process.env.WASENDER_MONITOR_INTERVAL_MS, 10) || 60000;
     this.cooldownMs = parseInt(process.env.ALERT_COOLDOWN_MS, 10) || 300000;
-    this.failureThreshold = parseInt(process.env.WASENDER_FAILURE_THRESHOLD, 10) || 2;
+    this.failureThreshold = parseInt(process.env.WASENDER_FAILURE_THRESHOLD, 10) || 5;
 
     this.timer = null;
     this.isRunning = false;

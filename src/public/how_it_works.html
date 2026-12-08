@@ -530,7 +530,7 @@ WaSender Cloud (https://wasenderapi.com)
           document.getElementById('cfg-webhook-url').textContent = a.webhookUrl || 'Not configured';
           document.getElementById('cfg-service-code').textContent = a.alertServiceName || 'matrix';
           document.getElementById('cfg-interval').textContent =
-            `Threshold ${a.failureThreshold ?? 2} failures · State: ${a.inAlertState ? 'ALERTING' : 'Healthy'}`;
+            `Threshold ${a.failureThreshold ?? 5} failures · State: ${a.inAlertState ? 'ALERTING' : 'Healthy'}`;
           document.getElementById('cfg-offline').textContent = a.localOfflineMode ? 'Yes (paused)' : 'No (live polling)';
           document.getElementById('cfg-last-check').textContent =
             a.lastCheckAt ? new Date(a.lastCheckAt).toLocaleString() : 'Pending first check';
