@@ -21,7 +21,7 @@
   "dependencies": {
     "argon2": "^0.45.3",
     "axios": "^1.12.2",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^11.10.0",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
     "dotenv": "^17.2.1",
