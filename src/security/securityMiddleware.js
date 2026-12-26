@@ -6,7 +6,7 @@
 
 const { safeEqualStrings } = require('./cryptoUtils');
 
-const STATIC_ASSET_PREFIXES = ['/css/', '/js/', '/favicon.ico', '/admin/security.js'];
+const STATIC_ASSET_PREFIXES = ['/css/', '/js/', '/favicon.ico'];
 
 function isStaticAsset(pathname) {
   if (!pathname) return false;
