@@ -10,6 +10,29 @@ const { getServiceLogger } = require('../services/loggingService');
 
 const router = express.Router();
 const logger = getServiceLogger('media-api');
+const ALLOWED_TYPES = ['images', 'videos', 'audio', 'documents'];
+
+/**
+ * Safely resolve a path inside mediaDirectory preventing traversal and absolute escapes.
+ */
+function resolveSafeMediaPath(mediaDirectory, ...segments) {
+    const resolvedBase = path.resolve(mediaDirectory);
+    for (const seg of segments) {
+        if (!seg || typeof seg !== 'string' || seg.includes('\0') || path.isAbsolute(seg)) {
+            return null;
+        }
+    }
+    const resolvedTarget = path.resolve(resolvedBase, ...segments);
+    const baseWithSep = resolvedBase.endsWith(path.sep) ? resolvedBase : `${resolvedBase}${path.sep}`;
+    if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(baseWithSep)) {
+        return null;
+    }
+    return resolvedTarget;
+}
+
+function sanitizeHeaderFilename(name) {
+    return String(name || 'file').replace(/["\\\r\n;]/g, '_');
+}
 
 /**
  * Serve media files by relative path
@@ -19,49 +42,55 @@ router.get('/file', async (req, res) => {
     try {
         const { path: relativePath } = req.query;
         
-        if (!relativePath) {
+        if (!relativePath || typeof relativePath !== 'string') {
             return res.status(400).json({
                 error: 'Missing path parameter'
             });
         }
 
-        const mediaDirectory = process.env.ATTACHMENT_PATH || './media';
-        const filePath = path.join(mediaDirectory, relativePath);
-        
-        // Security check - ensure file is within media directory
-        const resolvedPath = path.resolve(filePath);
-        const resolvedMediaDir = path.resolve(mediaDirectory);
-        
-        if (!resolvedPath.startsWith(resolvedMediaDir)) {
+        const mediaDirectory = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
+        const resolvedPath = resolveSafeMediaPath(mediaDirectory, relativePath);
+        if (!resolvedPath) {
             return res.status(403).json({
                 error: 'Access denied'
             });
         }
 
-        // Check if file exists
+        // Verify realpath against symlink escape
+        const resolvedMediaDir = await fs.realpath(path.resolve(mediaDirectory)).catch(() => path.resolve(mediaDirectory));
+        let realTarget;
         try {
-            await fs.access(filePath);
-        } catch (error) {
+            realTarget = await fs.realpath(resolvedPath);
+        } catch {
             return res.status(404).json({
                 error: 'Media file not found'
             });
         }
+        const realBaseWithSep = resolvedMediaDir.endsWith(path.sep) ? resolvedMediaDir : `${resolvedMediaDir}${path.sep}`;
+        if (!realTarget.startsWith(realBaseWithSep)) {
+            return res.status(403).json({
+                error: 'Access denied'
+            });
+        }
 
         // Get file stats and serve
-        const stats = await fs.stat(filePath);
-        const mimeType = getMimeType(path.basename(filePath));
+        const stats = await fs.stat(realTarget);
+        if (!stats.isFile()) {
+            return res.status(404).json({ error: 'Media file not found' });
+        }
+        const mimeType = getMimeType(path.basename(realTarget));
         
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Content-Length', stats.size);
-        res.setHeader('Cache-Control', 'public, max-age=31536000');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('Content-Disposition', `inline; filename="${sanitizeHeaderFilename(path.basename(realTarget))}"`);
         
-        const fileBuffer = await fs.readFile(filePath);
+        const fileBuffer = await fs.readFile(realTarget);
         res.send(fileBuffer);
 
     } catch (error) {
         logger.error('Error serving media file by path', {
-            error: error.message,
-            path: req.query.path
+            error: error.message
         });
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -74,53 +103,51 @@ router.get('/file', async (req, res) => {
 router.get('/:type/:filename', async (req, res) => {
     try {
         const { type, filename } = req.params;
-        const mediaDirectory = process.env.ATTACHMENT_PATH || './media';
+        const mediaDirectory = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
         
-        // Validate type
-        const allowedTypes = ['images', 'videos', 'audio', 'documents'];
-        if (!allowedTypes.includes(type)) {
+        if (!ALLOWED_TYPES.includes(type)) {
             return res.status(400).json({
                 error: 'Invalid media type',
-                allowedTypes
+                allowedTypes: ALLOWED_TYPES
             });
         }
 
-        // Construct file path (handle both relative and absolute paths)
-        let filePath;
-        if (path.isAbsolute(filename)) {
-            filePath = filename;
-        } else {
-            filePath = path.join(mediaDirectory, type, filename);
+        const safeFileName = path.basename(String(filename || ''));
+        if (!safeFileName || safeFileName !== filename) {
+            return res.status(403).json({ error: 'Access denied' });
         }
-        
-        // Check if file exists
+
+        const filePath = resolveSafeMediaPath(mediaDirectory, type, safeFileName);
+        if (!filePath) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+
+        let realTarget;
         try {
-            await fs.access(filePath);
-        } catch (error) {
-            logger.warn('Media file not found', {
-                filePath,
-                type,
-                filename
-            });
+            const realBase = await fs.realpath(path.resolve(mediaDirectory));
+            realTarget = await fs.realpath(filePath);
+            const baseWithSep = realBase.endsWith(path.sep) ? realBase : `${realBase}${path.sep}`;
+            if (!realTarget.startsWith(baseWithSep)) {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+        } catch {
             return res.status(404).json({
                 error: 'Media file not found'
             });
         }
 
-        // Get file stats
-        const stats = await fs.stat(filePath);
+        const stats = await fs.stat(realTarget);
+        if (!stats.isFile()) {
+            return res.status(404).json({ error: 'Media file not found' });
+        }
         
-        // Determine MIME type
-        const mimeType = getMimeType(filename);
-        
-        // Set appropriate headers
+        const mimeType = getMimeType(safeFileName);
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Content-Length', stats.size);
-        res.setHeader('Cache-Control', 'public, max-age=31536000'); // Cache for 1 year
-        res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('Content-Disposition', `inline; filename="${sanitizeHeaderFilename(safeFileName)}"`);
 
-        // Read and send file as buffer
-        const fileBuffer = await fs.readFile(filePath);
+        const fileBuffer = await fs.readFile(realTarget);
         
         logger.debug('Media file served', {
             filename,
@@ -150,22 +177,32 @@ router.get('/:type/:filename', async (req, res) => {
 router.get('/:type/:filename/info', async (req, res) => {
     try {
         const { type, filename } = req.params;
-        const mediaDirectory = process.env.ATTACHMENT_PATH || './media';
-        const filePath = path.join(mediaDirectory, type, filename);
+        if (!ALLOWED_TYPES.includes(type)) {
+            return res.status(400).json({ error: 'Invalid media type', allowedTypes: ALLOWED_TYPES });
+        }
+        const safeFileName = path.basename(String(filename || ''));
+        if (!safeFileName || safeFileName !== filename) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const mediaDirectory = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
+        const filePath = resolveSafeMediaPath(mediaDirectory, type, safeFileName);
+        if (!filePath) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
         
         // Check if file exists
         try {
             const stats = await fs.stat(filePath);
-            const mimeType = getMimeType(filename);
+            const mimeType = getMimeType(safeFileName);
             
             res.json({
-                filename,
+                filename: safeFileName,
                 type,
                 size: stats.size,
                 mimeType,
                 created: stats.birthtime,
                 modified: stats.mtime,
-                downloadUrl: `/api/media/${type}/${filename}`
+                downloadUrl: `/api/media/${type}/${encodeURIComponent(safeFileName)}`
             });
         } catch (error) {
             res.status(404).json({
@@ -175,8 +212,7 @@ router.get('/:type/:filename/info', async (req, res) => {
 
     } catch (error) {
         logger.error('Error getting media file info', {
-            error: error.message,
-            params: req.params
+            error: error.message
         });
 
         res.status(500).json({
@@ -192,16 +228,17 @@ router.get('/:type/:filename/info', async (req, res) => {
 router.get('/:type', async (req, res) => {
     try {
         const { type } = req.params;
-        const mediaDirectory = process.env.ATTACHMENT_PATH || './media';
-        const typeDirectory = path.join(mediaDirectory, type);
+        const mediaDirectory = process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments');
         
-        // Validate type
-        const allowedTypes = ['images', 'videos', 'audio', 'documents'];
-        if (!allowedTypes.includes(type)) {
+        if (!ALLOWED_TYPES.includes(type)) {
             return res.status(400).json({
                 error: 'Invalid media type',
-                allowedTypes
+                allowedTypes: ALLOWED_TYPES
             });
+        }
+        const typeDirectory = resolveSafeMediaPath(mediaDirectory, type);
+        if (!typeDirectory) {
+            return res.status(403).json({ error: 'Access denied' });
         }
 
         try {

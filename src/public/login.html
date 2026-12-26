@@ -371,6 +371,7 @@
 
         <div id="login-alert" class="alert-box" role="alert" aria-live="assertive"></div>
 
+        <!-- Step 1: Username + Password -->
         <form id="login-form" novalidate>
           <div class="form-field">
             <label for="username" class="form-label">Username</label>
@@ -411,11 +412,14 @@
             </div>
           </div>
 
-          <div class="form-options">
+          <div class="form-options" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <label class="checkbox-label">
               <input type="checkbox" id="remember-me" name="rememberMe">
               <span>Keep me signed in for 7 days</span>
             </label>
+            <button type="button" id="open-reset-btn" style="background:none;border:none;color:var(--accent-primary,#0f766e);font-size:12px;font-weight:600;cursor:pointer;padding:0;">
+              Reset with backup code
+            </button>
           </div>
 
           <button type="submit" id="login-submit-btn" class="btn btn-primary submit-btn">
@@ -423,8 +427,72 @@
           </button>
         </form>
 
+        <!-- Step 2a: Existing TOTP / Backup Code Verification -->
+        <form id="mfa-verify-form" style="display:none;" novalidate>
+          <div class="form-field">
+            <label for="mfa-code-input" class="form-label">Authenticator or Backup Code</label>
+            <input
+              id="mfa-code-input"
+              type="text"
+              class="input"
+              placeholder="6-digit TOTP or backup code"
+              autocomplete="one-time-code"
+              required
+            >
+          </div>
+          <button type="submit" id="mfa-verify-btn" class="btn btn-primary submit-btn">Verify &amp; Continue</button>
+          <button type="button" id="mfa-cancel-btn" class="btn btn-secondary submit-btn" style="margin-top:8px;">Use different account</button>
+        </form>
+
+        <!-- Step 2b: Mandatory MFA QR Enrollment -->
+        <div id="mfa-enroll-panel" style="display:none;">
+          <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px;">
+            Scan this QR code with Google Authenticator, 1Password, or Authy, then enter the 6-digit code below.
+          </p>
+          <div style="text-align:center;background:#fff;border:1px solid var(--border-subtle);border-radius:10px;padding:12px;margin-bottom:12px;">
+            <img id="mfa-qr-img" alt="TOTP MFA QR Code" style="max-width:190px;width:100%;height:auto;display:block;margin:0 auto;">
+            <div style="margin-top:8px;font-size:11px;color:#475569;word-break:break-all;">
+              Manual key: <code id="mfa-manual-key" style="font-weight:700;color:#0f172a;"></code>
+            </div>
+          </div>
+          <form id="mfa-enroll-form" novalidate>
+            <div class="form-field">
+              <label for="mfa-enroll-code" class="form-label">Confirm 6-digit code</label>
+              <input id="mfa-enroll-code" type="text" class="input" placeholder="123456" autocomplete="one-time-code" required>
+            </div>
+            <button type="submit" id="mfa-enroll-btn" class="btn btn-primary submit-btn">Enable MFA &amp; Generate Backup Codes</button>
+          </form>
+        </div>
+
+        <!-- Step 2c: One-time Backup Codes Display -->
+        <div id="mfa-backup-panel" style="display:none;">
+          <p style="font-size:13px;color:var(--text-secondary);margin:0 0 10px;">
+            Save these single-use backup codes in a safe place. They will not be shown again.
+          </p>
+          <pre id="mfa-backup-list" style="background:var(--bg-muted,#f1f5f9);padding:12px;border-radius:8px;font-size:12px;line-height:1.6;display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:0 0 12px;"></pre>
+          <button type="button" id="mfa-continue-btn" class="btn btn-primary submit-btn">I saved my codes — Continue</button>
+        </div>
+
+        <!-- Optional: Backup Code Password Reset -->
+        <form id="reset-form" style="display:none;" novalidate>
+          <div class="form-field">
+            <label for="reset-username" class="form-label">Username</label>
+            <input id="reset-username" type="text" class="input" placeholder="admin" required>
+          </div>
+          <div class="form-field">
+            <label for="reset-backup-code" class="form-label">Unused Backup Code</label>
+            <input id="reset-backup-code" type="text" class="input" placeholder="8-character code" required>
+          </div>
+          <div class="form-field">
+            <label for="reset-new-password" class="form-label">New Password (min 8 chars)</label>
+            <input id="reset-new-password" type="password" class="input" autocomplete="new-password" required>
+          </div>
+          <button type="submit" id="reset-submit-btn" class="btn btn-primary submit-btn">Reset Password</button>
+          <button type="button" id="back-to-login-btn" class="btn btn-secondary submit-btn" style="margin-top:8px;">Back to Sign in</button>
+        </form>
+
         <div class="login-footer-note">
-          Session cookies are HTTP-only and HMAC-signed. Contact your system administrator if credentials need rotation.
+          Passwords use Argon2id. Sessions use signed HTTP-only cookies, CSRF protection, and server-side MFA checks.
         </div>
       </div>
     </main>
@@ -434,6 +502,12 @@
   <script>
     (function () {
       const form = document.getElementById('login-form');
+      const mfaVerifyForm = document.getElementById('mfa-verify-form');
+      const mfaEnrollPanel = document.getElementById('mfa-enroll-panel');
+      const mfaEnrollForm = document.getElementById('mfa-enroll-form');
+      const mfaBackupPanel = document.getElementById('mfa-backup-panel');
+      const resetForm = document.getElementById('reset-form');
+
       const usernameInput = document.getElementById('username');
       const passwordInput = document.getElementById('password');
       const rememberInput = document.getElementById('remember-me');
@@ -442,6 +516,9 @@
       const alertBox = document.getElementById('login-alert');
       const togglePasswordBtn = document.getElementById('toggle-password-btn');
       const themeBtn = document.getElementById('shell-theme-toggle');
+
+      let activeCsrfToken = null;
+      let pendingRedirect = '/table.html';
 
       if (themeBtn && window.uiShell) {
         const current = document.documentElement.getAttribute('data-theme') || 'light';
@@ -471,6 +548,14 @@
         alertBox.className = 'alert-box';
       }
 
+      function showPanel(panel) {
+        form.style.display = panel === 'login' ? '' : 'none';
+        mfaVerifyForm.style.display = panel === 'mfa-verify' ? '' : 'none';
+        mfaEnrollPanel.style.display = panel === 'mfa-enroll' ? '' : 'none';
+        mfaBackupPanel.style.display = panel === 'mfa-backup' ? '' : 'none';
+        resetForm.style.display = panel === 'reset' ? '' : 'none';
+      }
+
       function setLoading(loading) {
         submitBtn.disabled = loading;
         if (loading) {
@@ -480,20 +565,53 @@
         }
       }
 
-      // Check auth status and configuration state on load
+      async function beginEnrollment() {
+        const res = await fetch('/api/auth/mfa/setup', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': activeCsrfToken || '' }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showAlert(data.error || 'Could not start MFA enrollment.');
+          return;
+        }
+        document.getElementById('mfa-qr-img').src = data.qrDataUrl;
+        document.getElementById('mfa-manual-key').textContent = data.manualKey;
+        showPanel('mfa-enroll');
+        document.getElementById('mfa-enroll-code').focus();
+      }
+
+      function getNextTarget() {
+        const params = new URLSearchParams(window.location.search);
+        const next = params.get('next') || '/table.html';
+        return next.startsWith('/') && !next.startsWith('//') ? next : '/table.html';
+      }
+
+      // Check auth & MFA state on load
       (async function checkStatus() {
         try {
           const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
           if (!res.ok) return;
           const data = await res.json();
+          activeCsrfToken = data.csrfToken || null;
+          pendingRedirect = getNextTarget();
+
           if (data.authenticated) {
-            const params = new URLSearchParams(window.location.search);
-            const next = params.get('next') || '/table.html';
-            window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/table.html';
+            window.location.href = pendingRedirect;
             return;
           }
-          if (data.configured === false) {
-            showAlert('Admin credentials are not configured yet. Set ADMIN_USERNAME and ADMIN_PASSWORD in your .env file and restart the server.', 'warning');
+          if (data.setupRequired) {
+            showAlert('No admin exists yet. Run `npm run security:setup` on the server to create the first admin.', 'warning');
+            return;
+          }
+          if (data.mfaPending) {
+            if (data.mfaEnrollmentRequired) {
+              await beginEnrollment();
+            } else {
+              showPanel('mfa-verify');
+              document.getElementById('mfa-code-input').focus();
+            }
           }
         } catch {
           // Ignore transient network errors
@@ -507,20 +625,12 @@
         const username = usernameInput.value.trim();
         const password = passwordInput.value;
 
-        if (!username) {
-          showAlert('Please enter your username.');
-          usernameInput.focus();
-          return;
-        }
-        if (!password) {
-          showAlert('Please enter your password.');
-          passwordInput.focus();
+        if (!username || !password) {
+          showAlert('Please enter your username and password.');
           return;
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const next = params.get('next') || '/table.html';
-
+        const next = getNextTarget();
         setLoading(true);
         try {
           const res = await fetch('/api/auth/login', {
@@ -543,12 +653,121 @@
             return;
           }
 
-          window.location.href = data.redirectTo || '/table.html';
-        } catch (err) {
-          showAlert('Network error while connecting to server. Please check that the backend is running.');
+          activeCsrfToken = data.csrfToken || activeCsrfToken;
+          pendingRedirect = data.next || next;
+
+          if (data.mfaRequired) {
+            if (data.mfaEnrollmentRequired) {
+              await beginEnrollment();
+            } else {
+              showPanel('mfa-verify');
+              document.getElementById('mfa-code-input').focus();
+            }
+            return;
+          }
+
+          window.location.href = data.redirectTo || pendingRedirect;
+        } catch {
+          showAlert('Network error while connecting to server.');
         } finally {
           setLoading(false);
         }
+      });
+
+      mfaVerifyForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAlert();
+        const code = document.getElementById('mfa-code-input').value.trim();
+        if (!code) return;
+
+        const res = await fetch('/api/auth/mfa/verify', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': activeCsrfToken || '' },
+          body: JSON.stringify({ code, next: pendingRedirect })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showAlert(data.error || 'Invalid MFA code.');
+          return;
+        }
+        window.location.href = data.redirectTo || pendingRedirect;
+      });
+
+      mfaEnrollForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAlert();
+        const code = document.getElementById('mfa-enroll-code').value.trim();
+        if (!code) return;
+
+        const res = await fetch('/api/auth/mfa/enable', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': activeCsrfToken || '' },
+          body: JSON.stringify({ code, next: pendingRedirect })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showAlert(data.error || 'Invalid authenticator code.');
+          return;
+        }
+        pendingRedirect = data.redirectTo || pendingRedirect;
+        const listEl = document.getElementById('mfa-backup-list');
+        listEl.textContent = '';
+        (data.backupCodes || []).forEach((bc) => {
+          const item = document.createElement('span');
+          item.textContent = bc;
+          listEl.appendChild(item);
+        });
+        showPanel('mfa-backup');
+      });
+
+      document.getElementById('mfa-continue-btn').addEventListener('click', () => {
+        window.location.href = pendingRedirect;
+      });
+
+      document.getElementById('mfa-cancel-btn').addEventListener('click', async () => {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-CSRF-Token': activeCsrfToken || '' }
+        }).catch(() => {});
+        activeCsrfToken = null;
+        clearAlert();
+        showPanel('login');
+      });
+
+      document.getElementById('open-reset-btn').addEventListener('click', () => {
+        clearAlert();
+        showPanel('reset');
+      });
+
+      document.getElementById('back-to-login-btn').addEventListener('click', () => {
+        clearAlert();
+        showPanel('login');
+      });
+
+      resetForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAlert();
+        const username = document.getElementById('reset-username').value.trim();
+        const backupCode = document.getElementById('reset-backup-code').value.trim();
+        const newPassword = document.getElementById('reset-new-password').value;
+
+        const res = await fetch('/api/auth/password-reset', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, backupCode, newPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showAlert(data.error || 'Password reset failed.');
+          return;
+        }
+        showAlert('Password updated! Please sign in with your new password.', 'warning');
+        showPanel('login');
+        usernameInput.value = username;
       });
     })();
   </script>

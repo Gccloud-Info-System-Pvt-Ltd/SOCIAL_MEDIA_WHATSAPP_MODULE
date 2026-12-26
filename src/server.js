@@ -8,12 +8,14 @@ const http = require('http');
 const socketIo = require('socket.io');
 const path = require('path');
 const cors = require('cors');
+const helmet = require('helmet');
 const apiRoutes = require('./routes/api');
 const createWebhookRouter = require('./routes/webhook');
 const healthRoutes = require('./routes/healthRoutes');
-const AuthService = require('./services/authService');
+const SecurityService = require('./security/securityService');
+const { createSecurityMiddleware, requireAdmin, requireCsrf, sanitizeRedirectTarget } = require('./security/securityMiddleware');
 const createAuthRouter = require('./routes/authRoutes');
-const { requirePageAuth, requireApiAuth } = require('./middleware/authMiddleware');
+const createSecurityAdminRouter = require('./routes/securityAdminRoutes');
 
 class Server {
   /**
@@ -23,8 +25,9 @@ class Server {
    * @param {Object} sessionManager - SessionManager for Wasender integration
    * @param {Object} webhookHandler - WebhookHandler for processing webhooks
    * @param {Object} wasenderClient - WasenderClient for API calls (optional, extracted from webhookHandler if not provided)
+   * @param {Object} options - Optional server configuration (e.g. securityDbPath)
    */
-  constructor(dbService, documentViewerService = null, sessionManager = null, webhookHandler = null, wasenderClient = null) {
+  constructor(dbService, documentViewerService = null, sessionManager = null, webhookHandler = null, wasenderClient = null, options = {}) {
     this.dbService = dbService;
     this.documentViewerService = documentViewerService;
     this.sessionManager = sessionManager;
@@ -37,7 +40,7 @@ class Server {
     this.server = http.createServer(this.app);
     this.io = socketIo(this.server);
     this.port = process.env.PORT || 3000;
-    this.authService = new AuthService();
+    this.securityService = options.securityService || new SecurityService({ dbPath: options.securityDbPath });
 
     this.setupMiddleware();
     this.setupRoutes();
@@ -48,10 +51,27 @@ class Server {
    * Set up Express middleware
    */
   setupMiddleware() {
-    // Trust proxy for ngrok and rate limiting (specific to localhost and ngrok)
-    this.app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+    this.app.disable('x-powered-by');
+    this.app.use(helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", "data:", "blob:"],
+          connectSrc: ["'self'", "ws:", "wss:"],
+          fontSrc: ["'self'", "data:"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'self'"]
+        }
+      },
+      crossOriginEmbedderPolicy: false
+    }));
+
+    // Trust only configured proxies when resolving X-Forwarded-For
+    this.app.set('trust proxy', this.securityService.getTrustedProxies());
     
-    // Enable CORS for configured origins with credentials
+    // Enable CORS strictly for configured origins with credentials
     const configuredOrigins = process.env.CORS_ORIGIN
       ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
       : [];
@@ -66,46 +86,40 @@ class Server {
 
     this.app.use(cors({
       origin: (origin, callback) => {
-        // Allow same-origin / server-to-server requests with no Origin header
         if (!origin || allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
         return callback(null, false);
       },
       credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Origin', 'X-Requested-With', 'Content-Type', 'Accept', 'ngrok-skip-browser-warning', 'User-Agent', 'X-Webhook-Signature']
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: [
+        'Origin',
+        'X-Requested-With',
+        'Content-Type',
+        'Accept',
+        'Authorization',
+        'X-API-Key',
+        'X-CSRF-Token',
+        'ngrok-skip-browser-warning',
+        'User-Agent',
+        'X-Webhook-Signature'
+      ]
     }));
 
-    const pageAuth = requirePageAuth(this.authService);
-    const apiAuth = requireApiAuth(this.authService);
+    // Central SQLite-backed IP allowlist, auth/MFA, endpoint control, rate limit, and sanitized request logger
+    this.app.use(createSecurityMiddleware(this.securityService));
 
-    // Protect direct HTML page requests before express.static serves them
-    this.app.use((req, res, next) => {
-      if (req.path === '/login.html') {
-        const session = this.authService.getSessionFromRequest(req);
-        if (session) {
-          return res.redirect(this.authService.sanitizeRedirectTarget(req.query.next));
-        }
-        return next();
-      }
-      if (req.path === '/' || req.path.endsWith('.html')) {
-        return pageAuth(req, res, next);
-      }
-      return next();
-    });
-
-    // Serve static assets (CSS, JS, login page) without auto-serving index.html bypassing auth
+    // Serve static assets (CSS, shared JS, login page) without auto-serving index.html
     this.app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
-    // Serve attachment files (authenticated)
-    this.app.use('/attachments', apiAuth, express.static(process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments')));
+    // Serve attachment files (authenticated & authorized via security middleware)
+    this.app.use('/attachments', express.static(process.env.ATTACHMENT_PATH || path.join(process.cwd(), 'attachments')));
     
-    // Parse JSON request bodies (webhook routes handle their own parsing)
+    // Parse JSON request bodies
     this.app.use(express.json({
-      limit: '10mb', // Increase limit for webhook payloads with media
-      verify: (req, res, buf, encoding) => {
-        // Store raw body for webhook signature verification
+      limit: '10mb',
+      verify: (req, res, buf) => {
         if (req.path.startsWith('/webhook/')) {
           req.rawBody = buf;
         }
@@ -117,112 +131,165 @@ class Server {
    * Set up routes
    */
   setupRoutes() {
-    const pageAuth = requirePageAuth(this.authService);
-    const apiAuth = requireApiAuth(this.authService);
-
-    // Public authentication page & endpoints
+    // Public authentication page & auth endpoints
     this.app.get('/login', (req, res) => {
-      const session = this.authService.getSessionFromRequest(req);
-      if (session) {
-        return res.redirect(this.authService.sanitizeRedirectTarget(req.query.next));
+      const session = req.securitySession || this.securityService.getSessionFromRequest(req);
+      if (session && (!session.mfaRequired || session.mfaVerified)) {
+        return res.redirect(sanitizeRedirectTarget(req.query.next));
       }
       return res.sendFile(path.join(__dirname, 'public', 'login.html'));
     });
-    this.app.use('/api/auth', createAuthRouter(this.authService));
-
-    // Public liveness probes; detailed monitoring endpoints require auth
-    this.app.use((req, res, next) => {
-      const protectedHealthPrefixes = ['/health/detailed', '/health/service', '/metrics', '/alerts', '/service', '/export', '/ready'];
-      if (protectedHealthPrefixes.some((prefix) => req.path.startsWith(prefix))) {
-        return apiAuth(req, res, next);
+    this.app.get('/login.html', (req, res) => {
+      const session = req.securitySession || this.securityService.getSessionFromRequest(req);
+      if (session && (!session.mfaRequired || session.mfaVerified)) {
+        return res.redirect(sanitizeRedirectTarget(req.query.next));
       }
-      return next();
+      return res.sendFile(path.join(__dirname, 'public', 'login.html'));
     });
+    this.app.use('/api/auth', createAuthRouter(this.securityService, this.dbService));
+
+    // Admin Security Control Page & API (served outside src/public, behind IP + Admin + MFA + CSRF)
+    this.app.get('/admin/security', requireAdmin, (req, res) => {
+      return res.sendFile(path.join(__dirname, 'views', 'admin_security.html'));
+    });
+    this.app.get('/admin/security.js', requireAdmin, (req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      return res.sendFile(path.join(__dirname, 'views', 'admin_security.js'));
+    });
+    this.app.use('/api/admin/security', createSecurityAdminRouter(this.securityService));
+
+    // Public liveness probes & protected detailed telemetry (all gated by central securityMiddleware)
     this.app.use('/', healthRoutes);
 
-    // Webhook routes (POST /webhook/wasender & GET /webhook/health|/status remain accessible for Wasender; admin metrics/test require auth)
-    this.app.use('/webhook', (req, res, next) => {
-      if (req.path.startsWith('/metrics') || req.path === '/test') {
-        return apiAuth(req, res, next);
+    // Webhook routes
+    this.app.use('/webhook', createWebhookRouter(this.sessionManager, this.dbService, this.wasenderClient, this.webhookHandler));
+
+    // State-changing API CSRF protection for session cookies (API key clients bypass safely inside requireCsrf)
+    this.app.use('/api', (req, res, next) => {
+      if (req.path.startsWith('/auth/') || req.path.startsWith('/admin/security')) {
+        return next();
       }
-      return next();
-    }, createWebhookRouter(this.sessionManager, this.dbService, this.wasenderClient, this.webhookHandler));
+      return requireCsrf(req, res, next);
+    });
 
     // Protected API routes
-    this.app.use('/api', apiAuth, apiRoutes(this.dbService, this.documentViewerService, this.sessionManager));
+    this.app.use('/api', apiRoutes(this.dbService, this.documentViewerService, this.sessionManager));
 
     // Media serving routes
     const mediaRoutes = require('./routes/media');
-    this.app.use('/api/media', apiAuth, mediaRoutes);
+    this.app.use('/api/media', mediaRoutes);
 
     // Media queue monitoring routes
     const mediaQueueRoutes = require('./routes/mediaQueue');
-    this.app.use('/api/queue', apiAuth, mediaQueueRoutes);
+    this.app.use('/api/queue', mediaQueueRoutes);
 
-    // Media rotation and retention routes
+    // Media rotation and retention routes (admin-only trigger)
     const mediaRotationRoutes = require('./routes/mediaRotationRoutes');
-    this.app.use('/api/media-rotation', apiAuth, mediaRotationRoutes);
+    this.app.use('/api/media-rotation', (req, res, next) => {
+      if (req.method !== 'GET' && req.path === '/trigger') {
+        return requireAdmin(req, res, next);
+      }
+      return next();
+    }, mediaRotationRoutes);
 
-    // Group management routes
+    // Group management routes (admin-only delete)
     const groupRoutes = require('./routes/groupRoutes');
-    this.app.use('/api/groups', apiAuth, groupRoutes);
+    this.app.use('/api/groups', (req, res, next) => {
+      if (req.method === 'DELETE') {
+        return requireAdmin(req, res, next);
+      }
+      return next();
+    }, groupRoutes);
 
     // Make database service available to routes
     this.app.set('databaseService', this.dbService);
 
-    // Document viewing routes (protected)
+    // Document viewing routes (already gated by central securityMiddleware)
     if (this.documentViewerService) {
-      this.app.use('/api/documents', apiAuth);
       this.setupDocumentRoutes();
     }
 
     // Main route (Table View)
-    this.app.get('/', pageAuth, (req, res) => {
+    this.app.get('/', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'table.html'));
     });
 
-    this.app.get('/table', pageAuth, (req, res) => {
+    this.app.get('/table', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'table.html'));
     });
 
-    this.app.get('/table.html', pageAuth, (req, res) => {
+    this.app.get('/table.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'table.html'));
     });
 
-    this.app.get('/index.html', pageAuth, (req, res) => {
+    this.app.get('/index.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'index.html'));
     });
 
     // Dashboard view route
-    this.app.get('/dashboard.html', pageAuth, (req, res) => {
+    this.app.get('/dashboard.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
     });
 
     // QR code authentication route
-    this.app.get('/qr', pageAuth, (req, res) => {
+    this.app.get('/qr', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'qr.html'));
     });
 
     // Group management page route
-    this.app.get('/group_page.html', pageAuth, (req, res) => {
+    this.app.get('/group_page.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'group_page.html'));
     });
 
     // Media rotation and cleanup page route
-    this.app.get('/media_rotation.html', pageAuth, (req, res) => {
+    this.app.get('/media_rotation.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'media_rotation.html'));
     });
-    this.app.get('/media-rotation', pageAuth, (req, res) => {
+    this.app.get('/media-rotation', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'media_rotation.html'));
     });
 
     // Live architecture & documentation guide route
-    this.app.get('/how-it-works', pageAuth, (req, res) => {
+    this.app.get('/how-it-works', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'how_it_works.html'));
     });
-    this.app.get('/how_it_works.html', pageAuth, (req, res) => {
+    this.app.get('/how_it_works.html', (req, res) => {
       res.sendFile(path.join(__dirname, 'public', 'how_it_works.html'));
     });
+
+    // Register known endpoint catalog for the Security Control UI
+    this.securityService.registerKnownEndpoints([
+      'GET /',
+      'GET /table',
+      'GET /table.html',
+      'GET /index.html',
+      'GET /dashboard.html',
+      'GET /qr',
+      'GET /group_page.html',
+      'GET /media_rotation.html',
+      'GET /how-it-works',
+      'GET /admin/security',
+      'GET /api/messages',
+      'GET /api/groups',
+      'GET /api/groups/database',
+      'DELETE /api/groups/:groupId',
+      'GET /api/status',
+      'GET /api/media/*',
+      'GET /api/queue/*',
+      'GET /api/media-rotation/*',
+      'POST /api/media-rotation/trigger',
+      'POST /api/cleanup/trigger',
+      'POST /api/alerts/test',
+      'POST /api/wasender/reconnect',
+      'POST /api/wasender/disconnect',
+      'POST /api/whatsapp/force-logout',
+      'POST /api/whatsapp/refresh-qr',
+      'GET /api/documents/*',
+      'POST /webhook/wasender',
+      'GET /health',
+      'GET /api/health',
+      'GET /api/admin/security/*'
+    ]);
   }
   
   /**
@@ -359,11 +426,29 @@ class Server {
    */
   setupSocketHandlers() {
     this.io.use((socket, next) => {
-      const session = this.authService.getSessionFromRequest(socket.request);
-      if (!session) {
+      const ip = this.securityService.extractClientIp(socket.request);
+      if (this.securityService.isIpControlEnabled()) {
+        const ipCheck = this.securityService.checkIpAccess(ip);
+        if (!ipCheck.allowed) {
+          return next(new Error('Forbidden IP'));
+        }
+      }
+      const session = this.securityService.getSessionFromRequest(socket.request);
+      if (!session || session.userStatus !== 'active') {
         return next(new Error('Unauthorized'));
       }
-      socket.user = { username: session.sub, role: session.role || 'admin' };
+      if (session.mfaRequired && !session.mfaVerified) {
+        return next(new Error('MFA Required'));
+      }
+      const win = this.securityService.isWithinAccessWindow(session.accessStartAt, session.accessEndAt);
+      if (!win.ok) {
+        return next(new Error('Access window restricted'));
+      }
+      const ep = this.securityService.checkEndpointControl({ userId: session.userId, method: 'GET', endpoint: '/socket.io/' });
+      if (!ep.allowed) {
+        return next(new Error('Endpoint access restricted'));
+      }
+      socket.user = { id: session.userId, username: session.username, role: session.role };
       return next();
     });
 
@@ -403,6 +488,11 @@ class Server {
    */
   stop() {
     return new Promise((resolve) => {
+      try {
+        if (this.securityService) this.securityService.close();
+      } catch {
+        // Ignore close errors
+      }
       if (this.server) {
         this.server.close(() => {
           console.log('Server stopped');

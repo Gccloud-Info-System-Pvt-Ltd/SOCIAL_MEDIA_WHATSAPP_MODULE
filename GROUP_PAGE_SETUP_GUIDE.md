@@ -62,11 +62,11 @@ CREATE TABLE whatsapp_group_names (
 
 ### **Environment Variables Used**
 ```env
-WASENDER_API_KEY=7fc3579277fa0204e43ce78399025749f8587310925c36437e22bb46725531cd
+WASENDER_API_KEY=your_wasender_api_key_here
 WASENDER_BASE_URL=https://wasenderapi.com
 DB_HOST=localhost
 DB_USER=root
-DB_PASSWORD=Sameer@123
+DB_PASSWORD=your_db_password_here
 DB_NAME=up_police_matrix_DEV
 ```
 
@@ -138,7 +138,7 @@ node test_group_api.js
 
 **Expected Output:**
 ```
-✅ WASENDER_API_KEY found: 7fc3579277...
+✅ WASENDER_API_KEY found: <redacted>
 ✅ API connection successful!
    Status: 200
    Response: { success: true, groupCount: 125 }

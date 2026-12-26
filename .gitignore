@@ -9,8 +9,14 @@ node_modules/
 
 # WhatsApp session data & runtime storage
 whatsapp-session/
+.wwebjs_auth/
+.wwebjs_cache/
 attachments/
 backups/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 temp/
 tmp/
 

@@ -190,12 +190,15 @@ class WebhookHandler {
             };
         }
 
-        // Verify webhook signature (temporarily disabled for testing)
+        // Verify webhook signature whenever a non-placeholder WASENDER_WEBHOOK_SECRET is configured
         const signature = req.headers['x-webhook-signature'] || req.headers['X-Webhook-Signature'];
         const payload = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
+        const secretConfigured = Boolean(
+            this.webhookSecret && !/^(your_|change_this|placeholder)/i.test(String(this.webhookSecret).trim())
+        );
+        const signatureRequired = process.env.WEBHOOK_VERIFY_SIGNATURE !== 'false' && secretConfigured;
+        const signatureValid = signatureRequired ? this.verifySignature(payload, signature) : true;
 
-        // TODO: Re-enable signature verification after testing
-        const signatureValid = true; // this.verifySignature(payload, signature);
         if (!signatureValid) {
             this.metrics.signatureFailures++;
             logger.error('Webhook signature verification failed', {
@@ -237,7 +240,16 @@ class WebhookHandler {
         }
 
         try {
-            // Handle different signature formats
+            // Support direct shared-secret header (WaSender default X-Webhook-Signature) in constant time
+            const sigTrimmed = String(signature).trim();
+            const secretTrimmed = String(this.webhookSecret).trim();
+            const sigDigest = crypto.createHash('sha256').update(sigTrimmed, 'utf8').digest();
+            const secretDigest = crypto.createHash('sha256').update(secretTrimmed, 'utf8').digest();
+            if (crypto.timingSafeEqual(sigDigest, secretDigest)) {
+                return true;
+            }
+
+            // Also support HMAC-SHA256 hex digest of raw body
             let receivedSignature = signature;
             if (signature.startsWith('sha256=')) {
                 receivedSignature = signature.replace('sha256=', '');

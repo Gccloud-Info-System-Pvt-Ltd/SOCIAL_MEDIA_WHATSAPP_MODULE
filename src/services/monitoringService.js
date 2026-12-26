@@ -137,12 +137,12 @@ class MonitoringService {
         // Disk space health check
         this.healthCheck.registerService('disk_space', async () => {
             try {
-                const { execSync } = require('child_process');
+                const { execFileSync } = require('child_process');
                 const wasenderConfig = require('../config/wasenderConfig');
                 const attachmentPath = wasenderConfig.fileStorage.attachmentPath;
                 
-                // Get disk usage for attachment directory
-                const output = execSync(`df -h "${attachmentPath}"`, { encoding: 'utf8' });
+                // Get disk usage for attachment directory without shell interpolation
+                const output = execFileSync('df', ['-h', attachmentPath], { encoding: 'utf8' });
                 const lines = output.trim().split('\n');
                 const diskInfo = lines[1].split(/\s+/);
                 const usagePercent = parseInt(diskInfo[4].replace('%', ''));

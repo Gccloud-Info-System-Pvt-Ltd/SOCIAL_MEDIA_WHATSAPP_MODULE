@@ -54,14 +54,21 @@ class DatabaseService {
    */
   async connect() {
     try {
+      const dbHost = process.env.DB_HOST || 'localhost';
+      const isLocalDbHost = ['localhost', '127.0.0.1', '::1'].includes(dbHost.toLowerCase());
+      const allowPublicKeyRetrieval =
+        process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true' ||
+        (process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== 'false' && isLocalDbHost);
+
       // Ensure target database exists before Sequelize connects
       if (process.env.DB_NAME) {
         try {
           const bootstrapConn = await mysql.createConnection({
-            host: process.env.DB_HOST,
+            host: dbHost,
             port: Number(process.env.DB_PORT) || 3306,
             user: process.env.DB_USER,
-            password: process.env.DB_PASSWORD || ''
+            password: process.env.DB_PASSWORD || '',
+            ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {})
           });
           await bootstrapConn.query(`CREATE DATABASE IF NOT EXISTS ${mysql.escapeId(process.env.DB_NAME)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
           await bootstrapConn.end();
@@ -81,9 +88,10 @@ class DatabaseService {
         process.env.DB_USER,
         process.env.DB_PASSWORD,
         {
-          host: process.env.DB_HOST,
+          host: dbHost,
           port: process.env.DB_PORT || 3306,
           dialect: 'mysql',
+          ...(allowPublicKeyRetrieval ? { dialectOptions: { allowPublicKeyRetrieval: true } } : {}),
           logging: false,
           pool: {
             max: 20,        // Maximum number of connections in pool

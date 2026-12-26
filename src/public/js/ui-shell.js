@@ -110,9 +110,36 @@
     }
   }
 
+  let currentCsrfToken = null;
+  let currentUserInfo = null;
+
+  // Automatically inject X-CSRF-Token on same-origin mutating API calls
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function csrfAwareFetch(input, init) {
+    try {
+      const url = typeof input === 'string' ? input : (input?.url || '');
+      const method = String(init?.method || (typeof input !== 'string' && input?.method) || 'GET').toUpperCase();
+      const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+      const isSameOriginApi = url.startsWith('/api/') || url.startsWith(window.location.origin + '/api/');
+
+      if (isMutating && isSameOriginApi && currentCsrfToken) {
+        const headers = new Headers(init?.headers || {});
+        if (!headers.has('X-CSRF-Token')) {
+          headers.set('X-CSRF-Token', currentCsrfToken);
+        }
+        return nativeFetch(input, { ...(init || {}), headers });
+      }
+    } catch {
+      // Fallback safely to native fetch
+    }
+    return nativeFetch(input, init);
+  };
+
   async function logout() {
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      const headers = {};
+      if (currentCsrfToken) headers['X-CSRF-Token'] = currentCsrfToken;
+      await nativeFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers });
     } catch {
       // Ignore network error and redirect to login
     }
@@ -121,18 +148,26 @@
 
   async function loadCurrentUser() {
     try {
-      const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+      const res = await nativeFetch('/api/auth/me', { credentials: 'same-origin' });
       if (!res.ok) return;
       const data = await res.json();
       if (!data.authenticated) {
         window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
         return;
       }
+      currentCsrfToken = data.csrfToken || null;
+      currentUserInfo = data.user || null;
+
       const username = data.user?.username || 'admin';
+      const role = data.user?.role || 'user';
       const nameEl = document.getElementById('shell-user-name');
       const avatarEl = document.getElementById('shell-user-avatar');
+      const roleEl = document.querySelector('.sidebar-footer .user-role');
+      const secLink = document.getElementById('shell-security-nav-link');
       if (nameEl) nameEl.textContent = username;
       if (avatarEl) avatarEl.textContent = username.slice(0, 2).toUpperCase();
+      if (roleEl) roleEl.textContent = role === 'admin' ? 'Administrator' : 'Operator';
+      if (secLink) secLink.style.display = role === 'admin' ? '' : 'none';
     } catch {
       // Ignore transient failure
     }
@@ -226,6 +261,10 @@
           <nav class="sidebar-nav">
             <div class="nav-section-label">Workspace</div>
             ${navLinksHtml}
+            <a id="shell-security-nav-link" href="/admin/security" class="nav-link-item ${active === 'security' ? 'active' : ''}" style="display:none;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>Security Control</span>
+            </a>
             <div class="nav-section-label">Intelligence</div>
             <a href="https://search.matrixupp.com/" target="_blank" rel="noopener noreferrer" class="nav-link-item">
               ${ICONS.search}
@@ -507,6 +546,8 @@
     mountShell,
     refreshTopbarStatus,
     openAlertModal,
+    getCsrfToken: () => currentCsrfToken,
+    getCurrentUser: () => currentUserInfo,
     ICONS
   };
 })();

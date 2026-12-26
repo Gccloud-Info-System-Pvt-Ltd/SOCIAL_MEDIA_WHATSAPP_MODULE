@@ -147,8 +147,16 @@ class AttachmentService {
    * @returns {string} - Absolute path
    */
   getAbsolutePath(relativePath) {
-    if (!relativePath) return null;
-    return path.join(this.baseAttachmentPath, relativePath);
+    if (!relativePath || typeof relativePath !== 'string' || relativePath.includes('\0') || path.isAbsolute(relativePath)) {
+      return null;
+    }
+    const baseDir = path.resolve(this.baseAttachmentPath);
+    const resolved = path.resolve(baseDir, relativePath);
+    const baseWithSep = baseDir.endsWith(path.sep) ? baseDir : `${baseDir}${path.sep}`;
+    if (resolved !== baseDir && !resolved.startsWith(baseWithSep)) {
+      return null;
+    }
+    return resolved;
   }
   
   /**
